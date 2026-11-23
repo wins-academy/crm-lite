@@ -7,10 +7,17 @@ import { sendWhatsApp } from './whatsapp.js'
 export async function recordInbound({ jid, phone, name, text, fromMe, waId, at, ad, isDemo = false }) {
   if (waId && await one('SELECT 1 FROM messages WHERE wa_id=$1', [waId])) return null // already saved (echo of our own send)
 
-  let lead = await one('SELECT * FROM leads WHERE phone=$1', [phone])
+  // Find the lead by phone number; if WhatsApp hid the number (@lid), by chat id.
+  let lead = phone ? await one('SELECT * FROM leads WHERE phone=$1', [phone]) : null
+  if (!lead && jid) lead = await one('SELECT * FROM leads WHERE jid=$1', [jid])
+  if (lead && phone && lead.phone.startsWith('lid:')) {
+    await q('UPDATE leads SET phone=$2 WHERE id=$1', [lead.id, phone]) // number now known
+    lead.phone = phone
+  }
   if (!lead) {
     if (fromMe) return null // you messaged someone who isn't a lead: ignore (this CRM only tracks people who contacted you)
-    lead = await one('INSERT INTO leads(phone, jid, name, is_demo) VALUES($1,$2,$3,$4) RETURNING *', [phone, jid, name || '', isDemo])
+    const ph = phone || 'lid:' + String(jid).split('@')[0] // number hidden by WhatsApp
+    lead = await one('INSERT INTO leads(phone, jid, name, is_demo) VALUES($1,$2,$3,$4) ON CONFLICT(phone) DO UPDATE SET jid=EXCLUDED.jid RETURNING *', [ph, jid, name || '', isDemo])
   } else if (!fromMe && (name && !lead.name)) {
     await q('UPDATE leads SET name=$2 WHERE id=$1', [lead.id, name])
   }

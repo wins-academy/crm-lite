@@ -38,6 +38,7 @@ export async function hasDemo() {
 export async function seedDemo() {
   if (await getSetting('demo_seeded')) return // only once; "Clear demo data" won't bring it back
   console.log('[demo] adding demo data…')
+  await clearDemo() // in case an earlier attempt stopped half-way
   const productIds = []
   for (const [name, price] of PRODUCTS) {
     productIds.push((await one('INSERT INTO products(name, price, is_demo) VALUES($1,$2,TRUE) RETURNING id', [name, price])).id)

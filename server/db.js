@@ -51,7 +51,6 @@ export const DEFAULTS = {
   stages: ['New', 'Following Up', 'Potential', 'Won', 'Lost'],
   areas: ['Central', 'Northern', 'Southern', 'East Coast', 'East Malaysia'],
   // Login
-  admin_hash: null,
   session_secret: null,
 }
 

@@ -27,6 +27,7 @@ Start by asking which items from the checklist (SETUP.md) they already have, and
 - **Never** use the CRM to message people who did not message the student first. If the student asks for cold blasting / buying number lists, explain the ban risk and refuse.
 - Before **❌ Delete all demo data**, confirm with the student.
 - When the AI Agent is first turned on, keep it in **Draft** mode for at least a few days.
+- The student types `ADMIN_PASSWORD` into Railway themselves; never write it in chat or in the code.
 - If something fails, read the error (Railway → service → **Deployments → View logs**) before guessing.
 
 ## Common problems
@@ -34,12 +35,15 @@ Start by asking which items from the checklist (SETUP.md) they already have, and
 | Problem | Fix |
 |---|---|
 | Railway deploy fails: `DATABASE_URL is missing` | Add variable `DATABASE_URL = ${{Postgres.DATABASE_URL}}` on the **app** service, then redeploy |
+| Railway deploy fails: `ADMIN_PASSWORD is missing` | Add variable `ADMIN_PASSWORD` (8+ characters) on the **app** service |
+| WhatsApp keeps disconnecting after each deploy | Add variable `RAILWAY_DEPLOYMENT_OVERLAP_SECONDS = 0` |
+| Settings won't save time zone | Use a name like `Asia/Kuala_Lumpur`, not "Malaysia" or "GMT+8" |
 | Site shows "Application failed to respond" | Wait for the deploy to finish; check logs |
 | QR code doesn't appear | Click **Show QR code** again after 10 s; check logs for `[whatsapp]` errors |
 | WhatsApp says "Logged out" | The phone removed the linked device. Scan again |
 | AI test says "No API key" / 401 | Wrong or missing key, or no credit on the provider account |
 | AI test says model not found | Clear the **Model** field to use the default, or type a model name the provider lists |
-| Forgot admin password | In Railway → Postgres → **Data** → table `settings` → delete the row `admin_hash`, then open the site and create a new password |
+| Forgot admin password | Railway → app service → **Variables** → look at or change `ADMIN_PASSWORD` |
 
 ## How the code is organized (for customizing)
 

@@ -6,7 +6,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { migrate, q, one, all, getSetting, getSettings, setSetting, DEFAULTS } from './db.js'
 import { bus } from './bus.js'
-import { wa, startWhatsApp, logoutWhatsApp, setInboundHandler, hasSavedLogin } from './whatsapp.js'
+import { wa, startWhatsApp, stopWhatsApp, logoutWhatsApp, setInboundHandler, hasSavedLogin } from './whatsapp.js'
 import { recordInbound, sendToLead } from './leads.js'
 import { onLeadMessage, writeMessage, followupTick } from './agent.js'
 import { PROVIDERS, chat } from './ai.js'
@@ -17,6 +17,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const app = express()
 app.set('trust proxy', 1) // Railway sits behind a proxy
 app.use(express.json({ limit: '1mb' }))
+app.use((req, res, next) => { req.body ??= {}; next() })
 
 // Wrap async routes so errors become { error } instead of crashing.
 const h = (fn) => (req, res) => fn(req, res).catch((e) => {
@@ -26,17 +27,19 @@ const h = (fn) => (req, res) => fn(req, res).catch((e) => {
 const fail = (msg, status = 400) => Object.assign(new Error(msg), { status })
 
 // ---------------- Login (one admin account) ----------------
-const hashPw = (pw, salt = crypto.randomBytes(16).toString('hex')) =>
-  `${salt}:${crypto.scryptSync(pw, salt, 64).toString('hex')}`
-const checkPw = (pw, stored) => {
-  const [salt, hash] = String(stored).split(':')
-  const test = crypto.scryptSync(pw, salt, 64)
-  return crypto.timingSafeEqual(test, Buffer.from(hash, 'hex'))
+// The password is the ADMIN_PASSWORD variable on Railway. To change it, change the variable.
+// (No "first visitor sets the password" screen: a stranger could get there before you.)
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || ''
+if (ADMIN_PASSWORD.length < 8) {
+  console.error('ADMIN_PASSWORD is missing or shorter than 8 characters. On Railway: app service → Variables → add ADMIN_PASSWORD.')
+  process.exit(1)
 }
+const sha = (x) => crypto.createHash('sha256').update(x).digest()
+const checkPw = (pw) => crypto.timingSafeEqual(sha(String(pw)), sha(ADMIN_PASSWORD))
 async function secret() {
   let s = await getSetting('session_secret')
   if (!s) { s = crypto.randomBytes(32).toString('hex'); await setSetting('session_secret', s) }
-  return s
+  return s + ADMIN_PASSWORD // changing the password logs everyone out
 }
 async function makeToken() {
   const exp = Date.now() + 30 * 864e5
@@ -56,25 +59,15 @@ function setCookie(req, res, value, maxAge) {
 
 const tries = new Map() // simple brute-force protection
 app.get('/api/me', h(async (req, res) => {
-  res.json({ setup: !(await getSetting('admin_hash')), authed: await validToken(cookieOf(req).crm) })
-}))
-app.post('/api/setup', h(async (req, res) => {
-  if (await getSetting('admin_hash')) throw fail('Already set up. Please log in.')
-  const pw = String(req.body.password || '')
-  if (pw.length < 8) throw fail('Password must be at least 8 characters.')
-  await setSetting('admin_hash', hashPw(pw))
-  setCookie(req, res, await makeToken(), 30 * 86400)
-  res.json({ ok: true })
+  await one('SELECT 1') // also used by Railway as a health check
+  res.json({ authed: await validToken(cookieOf(req).crm) })
 }))
 app.post('/api/login', h(async (req, res) => {
   const ip = req.ip
   const t = tries.get(ip) || { n: 0, at: Date.now() }
   if (Date.now() - t.at > 15 * 60e3) { t.n = 0; t.at = Date.now() }
   if (t.n >= 10) throw fail('Too many tries. Wait 15 minutes.', 429)
-  const stored = await getSetting('admin_hash')
-  if (!stored || !checkPw(String(req.body.password || ''), stored)) {
-    t.n++; tries.set(ip, t); throw fail('Wrong password.', 401)
-  }
+  if (!checkPw(req.body.password || '')) { t.n++; tries.set(ip, t); throw fail('Wrong password.', 401) }
   tries.delete(ip)
   setCookie(req, res, await makeToken(), 30 * 86400)
   res.json({ ok: true })
@@ -287,8 +280,17 @@ app.put('/api/settings', h(async (req, res) => {
   for (const k of EDITABLE) {
     if (!(k in req.body)) continue
     let v = req.body[k]
-    if (typeof DEFAULTS[k] === 'number') v = Number(v) || 0
+    if (typeof DEFAULTS[k] === 'number') {
+      if (v === '' || v === null || !Number.isFinite(Number(v)) || Number(v) < 0) throw fail(`${k}: enter a number`)
+      v = Number(v)
+    }
     if (typeof DEFAULTS[k] === 'boolean') v = !!v
+    if (k === 'timezone') {
+      try { new Intl.DateTimeFormat('en', { timeZone: v }) } catch { throw fail('Time zone not recognised. Use a name like Asia/Kuala_Lumpur or Asia/Singapore.') }
+    }
+    if (k === 'send_hours' && !(Array.isArray(v) && v[0] >= 0 && v[1] <= 24 && v[0] < v[1])) throw fail('Send hours: start must be before end, between 0 and 24.')
+    if (k === 'followup_days' && !(Array.isArray(v) && v.length && v.every((d) => d > 0))) throw fail('Follow-up days: enter numbers like 2, 5, 10')
+    if ((k === 'stages' || k === 'areas') && !(Array.isArray(v) && v.length)) throw fail(`${k}: enter at least one`)
     await setSetting(k, v)
   }
   if (req.body.ai_key && req.body.ai_key_provider in PROVIDERS) {
@@ -346,6 +348,8 @@ app.post('/api/demo/simulate', h(async (req, res) => {
   res.json(r)
 }))
 
+app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }))
+
 // ---------------- Pages ----------------
 app.use(express.static(path.join(__dirname, '..', 'public')))
 app.get('/{*any}', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'index.html')))
@@ -359,6 +363,20 @@ setInboundHandler(async (m) => {
   if (r && !r.fromMe) await onLeadMessage(r.leadId)
 })
 if (await hasSavedLogin()) startWhatsApp().catch((e) => console.error('[whatsapp]', e.message))
-setInterval(() => broadcastTick().catch((e) => console.error('[broadcast]', e.message)), 5000)
-setInterval(() => followupTick().catch((e) => console.error('[followup]', e.message)), 10 * 60e3)
-app.listen(PORT, () => console.log(`CRM Lite running on http://localhost:${PORT}`))
+const timers = [
+  setInterval(() => broadcastTick().catch((e) => console.error('[broadcast]', e.message)), 5000),
+  setInterval(() => followupTick().catch((e) => console.error('[followup]', e.message)), 10 * 60e3),
+]
+const server = app.listen(PORT, () => console.log(`CRM Lite running on http://localhost:${PORT}`))
+
+// Railway stops the old copy when a new deploy starts. Disconnect cleanly so the
+// two copies don't fight over the same WhatsApp login or send a broadcast twice.
+async function shutdown(sig) {
+  console.log(`[${sig}] shutting down…`)
+  timers.forEach(clearInterval)
+  server.close()
+  await stopWhatsApp()
+  setTimeout(() => process.exit(0), 1500)
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'))
+process.on('SIGINT', () => shutdown('SIGINT'))

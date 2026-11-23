@@ -6,6 +6,7 @@ const $ = (s, el = document) => el.querySelector(s)
 const $$ = (s, el = document) => [...el.querySelectorAll(s)]
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 const money = (n) => 'RM ' + Number(n || 0).toLocaleString('en-MY', { maximumFractionDigits: 0 })
+const showPhone = (p) => String(p || '').startsWith('lid:') ? 'number hidden by WhatsApp' : p
 const initial = (l) => (l.name || l.phone || '?').replace('+', '').trim()[0].toUpperCase()
 function ago(t) {
   if (!t) return '—'
@@ -28,7 +29,7 @@ async function api(path, opts = {}) {
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   })
   const j = await r.json().catch(() => ({}))
-  if (r.status === 401 && !path.startsWith('/login') && !path.startsWith('/setup')) { showAuth(); throw new Error('Please log in') }
+  if (r.status === 401 && !path.startsWith('/login')) { showAuth(); throw new Error('Please log in') }
   if (!r.ok) throw new Error(j.error || 'Something went wrong')
   return j
 }
@@ -39,20 +40,15 @@ function toast(msg, bad = false) {
 const run = (fn) => async (...a) => { try { await fn(...a) } catch (e) { toast(e.message, true) } }
 
 // ---------------- login ----------------
-let setupMode = false
 async function showAuth() {
-  const me = await fetch('/api/me').then((r) => r.json())
-  setupMode = me.setup
   $('#app').hidden = true; $('#auth').hidden = false
-  $('#authHint').textContent = setupMode ? 'Welcome! Create the admin password (at least 8 characters).' : 'Log in to your CRM.'
-  $('#authBtn').textContent = setupMode ? 'Create password' : 'Log in'
-  $('#authPw').autocomplete = setupMode ? 'new-password' : 'current-password'
+  $('#authHint').textContent = 'Log in with the ADMIN_PASSWORD you set on Railway.'
   $('#authPw').focus()
 }
 $('#authForm').onsubmit = async (e) => {
   e.preventDefault()
   try {
-    await api(setupMode ? '/setup' : '/login', { body: { password: $('#authPw').value } })
+    await api('/login', { body: { password: $('#authPw').value } })
     $('#authPw').value = ''; boot()
   } catch (err) { $('#authErr').textContent = err.message }
 }
@@ -182,7 +178,7 @@ async function openLead(id, keepInput = false) {
     <div class="chat-head">
       <button class="btn sm mobile-only" id="backBtn">←</button>
       <div class="avatar">${esc(initial(lead))}</div>
-      <div style="flex:1"><div class="name">${esc(lead.name || lead.phone)}</div><small class="muted">${esc(lead.phone)}</small></div>
+      <div style="flex:1"><div class="name">${esc(lead.name || lead.phone)}</div><small class="muted">${esc(showPhone(lead.phone))}</small></div>
       <a class="btn sm" href="#/lead/${lead.id}">${icon('user', 14)} Profile</a>
     </div>
     <div class="msgs" id="msgs">${msgs}</div>
@@ -279,7 +275,7 @@ async function renderLeads() {
         <th>Lead</th><th>Stage</th><th>Interested in</th><th>Area</th><th>Source</th><th>Last contact</th><th class="num">Value</th>
       </tr></thead><tbody id="leadRows"></tbody></table></div>
     </div>`
-  $('#stageChips').innerHTML = ['', ...META.stages].map((s) => `<span class="chip ${s === lf.stage ? 'on' : ''}" data-s="${esc(s)}">${s || 'All'}</span>`).join('')
+  $('#stageChips').innerHTML = ['', ...META.stages].map((s) => `<span class="chip ${s === lf.stage ? 'on' : ''}" data-s="${esc(s)}">${esc(s || 'All')}</span>`).join('')
   $$('[data-s]').forEach((c) => (c.onclick = () => { lf.stage = c.dataset.s; renderLeads() }))
   let t
   $('#lq').oninput = (e) => { clearTimeout(t); t = setTimeout(() => { lf.q = e.target.value; loadLeads() }, 250) }
@@ -300,7 +296,7 @@ async function loadLeads() {
   $('#leadCount').textContent = `${rows.length} leads · pipeline ${money(total)}`
   $('#leadRows').innerHTML = rows.map((l) => `
     <tr class="click" data-id="${l.id}">
-      <td class="lead-cell"><b>${esc(l.name || '(no name)')}</b><small>${esc(l.phone)}</small></td>
+      <td class="lead-cell"><b>${esc(l.name || '(no name)')}</b><small>${esc(showPhone(l.phone))}</small></td>
       <td><select data-stage="${l.id}">${META.stages.map((s) => `<option ${s === l.stage ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></td>
       <td><div class="trunc">${l.products.map((p) => esc(p.name)).join(', ') || '<span class="muted">—</span>'}</div></td>
       <td>${esc(l.area) || '<span class="muted">—</span>'}</td>
@@ -325,7 +321,7 @@ async function renderLead(id) {
     <div class="page-head">
       <a class="btn sm" href="#/leads">${icon('back', 14)} Leads</a>
       <div class="avatar lg">${esc(initial(lead))}</div>
-      <div><h1>${esc(lead.name || '(no name)')}</h1><div class="sub">${esc(lead.phone)} · ${stageTag(lead.stage)}</div></div>
+      <div><h1>${esc(lead.name || '(no name)')}</h1><div class="sub">${esc(showPhone(lead.phone))} · ${stageTag(lead.stage)}</div></div>
       <div class="spacer"></div>
       <div class="head-value"><span>Value</span><b>${money(lead.value)}</b></div>
       <a class="btn primary" href="#/inbox/${lead.id}">${icon('chat', 15)} Open chat</a>

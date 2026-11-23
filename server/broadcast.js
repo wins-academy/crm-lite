@@ -35,14 +35,28 @@ export async function broadcastTick() {
   if (busy) return
   busy = true
   try {
+    // A send that was cut off by a restart: mark it failed instead of leaving it stuck.
+    await q("UPDATE broadcast_recipients SET status='failed' WHERE status='sending' AND sent_at < NOW() - INTERVAL '5 minutes'")
     const list = await all("SELECT * FROM broadcasts WHERE status='sending' ORDER BY id")
     for (const b of list) {
       const last = await one("SELECT MAX(sent_at) AS t FROM broadcast_recipients WHERE broadcast_id=$1", [b.id])
       if (last.t && Date.now() - new Date(last.t) < b.interval_sec * 1000) continue
-      const next = await one(`SELECT r.lead_id, l.name, l.is_demo FROM broadcast_recipients r JOIN leads l ON l.id=r.lead_id
+      const peek = await one(`SELECT l.is_demo FROM broadcast_recipients r JOIN leads l ON l.id=r.lead_id
                               WHERE r.broadcast_id=$1 AND r.status='queued' ORDER BY r.lead_id LIMIT 1`, [b.id])
-      if (!next) { await q("UPDATE broadcasts SET status='done' WHERE id=$1", [b.id]); continue }
-      if (!next.is_demo && (wa.status !== 'connected' || !(await inSendHours()))) continue // wait
+      if (!peek) {
+        if (!(await one("SELECT 1 FROM broadcast_recipients WHERE broadcast_id=$1 AND status='sending'", [b.id]))) {
+          await q("UPDATE broadcasts SET status='done' WHERE id=$1", [b.id])
+        }
+        continue
+      }
+      if (!peek.is_demo && (wa.status !== 'connected' || !(await inSendHours()))) continue // wait
+      // Claim one recipient first, so two copies of the server can never send the same message twice.
+      const next = await one(`UPDATE broadcast_recipients r SET status='sending', sent_at=NOW()
+        FROM leads l WHERE l.id=r.lead_id AND (r.broadcast_id, r.lead_id) = (
+          SELECT broadcast_id, lead_id FROM broadcast_recipients WHERE broadcast_id=$1 AND status='queued'
+          ORDER BY lead_id LIMIT 1 FOR UPDATE SKIP LOCKED)
+        RETURNING r.lead_id, l.name, l.is_demo`, [b.id])
+      if (!next) continue
       const text = b.body.replaceAll('{{name}}', next.name || 'there')
       try {
         await sendToLead(next.lead_id, text, 'broadcast')

@@ -6,6 +6,7 @@ import makeWASocket, {
   fetchLatestBaileysVersion, makeCacheableSignalKeyStore,
 } from 'baileys'
 import pino from 'pino'
+import crypto from 'node:crypto'
 import QRCode from 'qrcode'
 import { q, all } from './db.js'
 import { bus } from './bus.js'
@@ -60,6 +61,8 @@ function setStatus(patch) {
 }
 
 let retries = 0
+let stopping = false
+const ownIds = new Set() // ids of messages we are sending right now (skip their echo)
 export async function startWhatsApp() {
   if (wa.sock) return
   setStatus({ status: 'connecting', error: '' })
@@ -85,6 +88,7 @@ export async function startWhatsApp() {
     }
     if (connection === 'close') {
       wa.sock = null
+      if (stopping) return
       const code = lastDisconnect?.error?.output?.statusCode
       if (code === DisconnectReason.loggedOut) {
         await q('DELETE FROM wa_auth')
@@ -105,12 +109,16 @@ export async function startWhatsApp() {
         if (!jid || /@(g\.us|broadcast|newsletter)$/.test(jid)) continue // skip groups/status
         const text = extractText(msg.message)
         if (!text) continue
-        // New WhatsApp versions hide numbers behind "@lid"; the real number is in these fields.
-        const pnJid = [msg.key.senderPn, msg.key.participantPn, msg.key.remoteJidAlt, jid]
-          .find((j) => j && j.endsWith('@s.whatsapp.net')) || jid
+        if (msg.key.id && ownIds.has(msg.key.id)) continue // echo of a message the CRM just sent
+        // New WhatsApp versions hide numbers behind "@lid"; find the real number.
+        let pnJid = [msg.key.senderPn, msg.key.participantPn, msg.key.remoteJidAlt, jid]
+          .find((j) => j && j.endsWith('@s.whatsapp.net'))
+        if (!pnJid && jid.endsWith('@lid')) {
+          try { pnJid = await sock.signalRepository.lidMapping.getPNForLID(jid) } catch {}
+        }
         await onInbound({
           jid,
-          phone: '+' + pnJid.split('@')[0].split(':')[0],
+          phone: pnJid ? '+' + pnJid.split('@')[0].split(':')[0] : null, // null = number hidden, match by jid
           name: msg.key.fromMe ? '' : (msg.pushName || ''),
           text,
           fromMe: !!msg.key.fromMe,
@@ -123,6 +131,13 @@ export async function startWhatsApp() {
   })
 }
 
+// Close the connection without logging out (used when the server restarts).
+export async function stopWhatsApp() {
+  stopping = true
+  try { wa.sock?.end(undefined) } catch {}
+  wa.sock = null
+}
+
 export async function logoutWhatsApp() {
   try { await wa.sock?.logout() } catch {}
   wa.sock = null
@@ -132,8 +147,11 @@ export async function logoutWhatsApp() {
 
 export async function sendWhatsApp(jid, text) {
   if (wa.status !== 'connected' || !wa.sock) throw new Error('WhatsApp is not connected. Go to Settings → WhatsApp and scan the QR code.')
-  const r = await wa.sock.sendMessage(jid, { text })
-  return r?.key?.id || null
+  const id = '3EB0' + crypto.randomBytes(8).toString('hex').toUpperCase()
+  ownIds.add(id)
+  setTimeout(() => ownIds.delete(id), 60e3)
+  const r = await wa.sock.sendMessage(jid, { text }, { messageId: id })
+  return r?.key?.id || id
 }
 
 // Have we ever scanned before? Then reconnect automatically on start.

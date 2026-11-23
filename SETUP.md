@@ -30,7 +30,7 @@ Follow these steps in order. Your AI assistant (Grok Bot, Claude Code or Codex) 
 ## Step 1 · Get your own copy on GitHub · 复制一份到你的 GitHub
 
 1. Accept the invitation email to this private repo.
-2. Open the repo → click **Use this template → Create a new repository** (or **Fork**).
+2. Open the repo → click the green **Use this template → Create a new repository** button.
 3. Name it e.g. `my-crm`, set it to **Private**, click **Create**.
 
 ✔ Check: you see `my-crm` under your own GitHub account.
@@ -40,8 +40,15 @@ Follow these steps in order. Your AI assistant (Grok Bot, Claude Code or Codex) 
 1. Go to **railway.com** → **Login with GitHub**.
 2. **New Project → Deploy from GitHub repo** → pick `my-crm`. (Allow Railway to access the repo if asked.)
 3. In the same project click **+ Create → Database → PostgreSQL**.
-4. Click your app service (not the database) → **Variables → New Variable**:
-   - Name `DATABASE_URL` · Value `${{Postgres.DATABASE_URL}}`
+4. Click your app service (not the database) → **Variables** → add these 3 variables:
+
+   | Name | Value | Why |
+   |---|---|---|
+   | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` | connects the app to the database |
+   | `ADMIN_PASSWORD` | a strong password you choose (8+ characters) | your login password · 登录密码 |
+   | `RAILWAY_DEPLOYMENT_OVERLAP_SECONDS` | `0` | stops the old copy before the new one starts, so WhatsApp isn't connected twice |
+
+   Keep the password secret. To change it later, change this variable (everyone gets logged out).
 5. App service → **Settings → Networking → Generate Domain**.
 6. Wait for the deploy to turn green (1–3 minutes).
 
@@ -49,7 +56,7 @@ Follow these steps in order. Your AI assistant (Grok Bot, Claude Code or Codex) 
 
 ## Step 3 · First login + tour the demo · 第一次登录，看模拟数据
 
-1. Open your Railway domain, create the admin password (at least 8 characters). Save it somewhere safe.
+1. Open your Railway domain and log in with your `ADMIN_PASSWORD`.
 2. Look around — everything you see is **demo data** (a pretend baking school):
    - **Inbox**: chats from leads. The right panel shows which **Facebook ad** they came from and what product they want.
    - **Leads**: everyone in a table. Value = price of products they're interested in.
@@ -81,9 +88,10 @@ Follow these steps in order. Your AI assistant (Grok Bot, Claude Code or Codex) 
 
 ## Step 6 · Connect Facebook ads · 接上 Facebook 广告
 
-1. In **Meta Ads Manager** create a campaign with objective **Engagement** (or **Leads**) → conversion location **WhatsApp** → choose the number you just connected.
-2. When someone clicks the ad and messages you, CRM Lite saves **which ad** they came from (Inbox right panel → "From Facebook ad").
-3. **Settings → Facebook ads → product**: the ad appears after its first lead. Choose which product it sells.
+1. Link the WhatsApp number to your Facebook Page: **Facebook Page → Settings → Linked accounts → WhatsApp → Connect**, enter the number and the code WhatsApp sends you.
+2. In **Meta Ads Manager** create a campaign with objective **Engagement** (or **Leads**) → conversion location **Messaging apps → WhatsApp** → choose the number you just linked.
+3. When someone clicks the ad and messages you, CRM Lite saves **which ad** they came from (Inbox right panel → "From Facebook ad").
+4. **Settings → Facebook ads → product**: the ad appears after its first lead. Choose which product it sells.
    From then on every lead from that ad gets that product automatically.
 
 ✔ Check: a test click on your ad shows the ad name in the lead's profile.
@@ -91,7 +99,7 @@ Follow these steps in order. Your AI assistant (Grok Bot, Claude Code or Codex) 
 ## Step 7 · Daily use · 日常使用
 
 - Reply in **Inbox**, or let the AI draft and you press Send.
-- Turn on **Follow-ups** (AI Agent → Settings) to nudge quiet leads on day 2, 5 and 10.
+- Turn on **Follow-ups** (AI Agent → Settings) to nudge quiet leads on day 2, 5 and 10. (Follow-ups only run for real leads, not demo data.)
 - When you trust the AI, switch to **Send automatically** (it still stops if you replied yourself recently, and never sends at night).
 - Fill in **AI Agent → Knowledge base** with your FAQ: location, schedule, payment, refund policy.
 
@@ -114,8 +122,8 @@ Needs Node.js 20+ and PostgreSQL.
 
 ```bash
 npm install
-cp .env.example .env   # then edit DATABASE_URL
-DATABASE_URL=postgres://localhost/crmlite npm run dev
+cp .env.example .env   # then edit DATABASE_URL and ADMIN_PASSWORD
+node --env-file=.env server/index.js
 ```
 
 Open http://localhost:3000
