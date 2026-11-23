@@ -1,4 +1,5 @@
 // CRM Lite front-end. Plain JavaScript, no build step.
+import { icon } from './icons.js'
 // Each page is one function: renderInbox, renderLeads, renderAI, renderBroadcast, renderSettings.
 
 const $ = (s, el = document) => el.querySelector(s)
@@ -104,6 +105,7 @@ function listen() {
 }
 
 async function boot() {
+  $$('[data-icon]').forEach((el) => (el.innerHTML = icon(el.dataset.icon, 18)))
   const me = await fetch('/api/me').then((r) => r.json())
   if (!me.authed) return showAuth()
   $('#auth').hidden = true; $('#app').hidden = false
@@ -149,7 +151,7 @@ async function loadConvs() {
       <div class="mid">
         <div class="top"><span class="name">${esc(c.name || c.phone)}</span><span class="time">${ago(c.last_message_at)}</span></div>
         <div class="last">${c.last_dir === 'out' ? 'You: ' : ''}${esc(c.last_body || '')}</div>
-        <div class="meta">${stageTag(c.stage)}${c.has_draft ? '<span class="tag blue">✨ draft</span>' : ''}${c.unread ? `<span class="unread">${c.unread}</span>` : ''}</div>
+        <div class="meta">${stageTag(c.stage)}${c.has_draft ? '<span class="tag blue">AI draft</span>' : ''}${c.unread ? `<span class="unread">${c.unread}</span>` : ''}</div>
       </div>
     </div>`).join('') || `<div class="empty">No conversations yet.</div>`
   $$('.conv').forEach((el) => (el.onclick = () => { location.hash = '#/inbox/' + el.dataset.id }))
@@ -186,12 +188,12 @@ async function openLead(id, keepInput = false) {
     <div class="msgs" id="msgs">${msgs}</div>
     ${lead.draft ? `
       <div class="draft">
-        <small class="muted"><b>✨ AI ${lead.draft.kind === 'followup' ? 'follow-up' : 'reply'} draft</b> — edit if needed, then send</small>
+        <small class="muted">${icon('ai',14)} <b>AI ${lead.draft.kind === 'followup' ? 'follow-up' : 'reply'} draft</b> — edit if needed, then send</small>
         <textarea id="draftBox" rows="3">${esc(lead.draft.body)}</textarea>
         <div class="row"><button class="btn primary sm" id="draftSend">Send</button><button class="btn sm" id="draftIgnore">Ignore</button></div>
       </div>` : ''}
     <div class="composer">
-      <button class="btn" id="aiWrite" title="Let AI write a reply (you still decide to send)">✨ AI write</button>
+      <button class="btn" id="aiWrite" title="Let AI write a reply (you still decide to send)">${icon('ai')} AI write</button>
       <textarea id="msgBox" rows="1" placeholder="Type a message…"></textarea>
       <button class="btn primary" id="sendBtn">Send</button>
     </div>`
@@ -207,9 +209,9 @@ async function openLead(id, keepInput = false) {
   $('#sendBtn').onclick = send
   box.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }
   $('#aiWrite').onclick = run(async () => {
-    $('#aiWrite').disabled = true; $('#aiWrite').textContent = '✨ Writing…'
+    $('#aiWrite').disabled = true; $('#aiWrite').textContent = 'Writing…'
     try { box.value = (await api(`/leads/${id}/ai-write`, { body: {} })).text; box.focus() }
-    finally { $('#aiWrite').disabled = false; $('#aiWrite').textContent = '✨ AI write' }
+    finally { $('#aiWrite').disabled = false; $('#aiWrite').innerHTML = icon('ai') + ' AI write' }
   })
   if (lead.draft) {
     $('#draftSend').onclick = run(async () => { await api(`/drafts/${lead.draft.id}/send`, { body: { body: $('#draftBox').value } }); openLead(id); refreshBadges() })
@@ -225,7 +227,7 @@ function renderProfile(lead) {
   const ids = new Set(lead.products.map((p) => p.id))
   $('#profile').innerHTML = `
     <button class="btn sm mobile-only" onclick="document.getElementById('inbox').classList.remove('show-profile')">← Back to chat</button>
-    ${lead.ad ? `<div class="ad-card"><small class="muted">📣 From Facebook ad (Click to WhatsApp)</small><br><b>${esc(lead.ad.name)}</b>
+    ${lead.ad ? `<div class="ad-card"><small class="muted">From Facebook ad (Click to WhatsApp)</small><br><b>${esc(lead.ad.name)}</b>
        ${lead.ad.ad_id ? `<br><small class="muted">Ad ID ${esc(lead.ad.ad_id)}</small>` : ''}</div>`
       : `<div class="ad-card"><small class="muted">Source</small><br><b>Messaged you directly</b></div>`}
     <div class="field"><span>Name</span><input id="pName" value="${esc(lead.name)}"></div>
@@ -236,7 +238,7 @@ function renderProfile(lead) {
     <div class="field">
       <span>Interested in <b style="float:right;color:var(--ink)">Value ${money(lead.value)}</b></span>
       <div class="chips">${META.products.map((p) => `<span class="chip ${ids.has(p.id) ? 'on' : ''}" data-pid="${p.id}">${esc(p.name)}<small>${money(p.price)}</small></span>`).join('') || '<small class="muted">Add products in Settings first.</small>'}</div>
-      ${lead.products.some((p) => p.auto) ? '<small class="muted">✓ picked automatically from the ad</small>' : ''}
+      ${lead.products.some((p) => p.auto) ? `<small class="muted">${icon('check',12)} picked automatically from the ad</small>` : ''}
     </div>
     <div class="field"><span>Tags (comma separated)</span><input id="pTags" value="${esc(lead.tags.join(', '))}" placeholder="VIP, Referral"></div>
     <div class="field"><span>Notes</span><textarea id="pNotes" rows="4" placeholder="Anything to remember about this lead">${esc(lead.notes)}</textarea></div>
@@ -304,7 +306,7 @@ async function loadLeads() {
       <td><select data-stage="${l.id}">${META.stages.map((s) => `<option ${s === l.stage ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></td>
       <td><div class="trunc">${l.products.map((p) => esc(p.name)).join(', ') || '<span class="muted">—</span>'}</div></td>
       <td>${esc(l.area) || '<span class="muted">—</span>'}</td>
-      <td><div class="trunc" style="max-width:200px">${l.ad_title ? '📣 ' + esc(l.ad_title) : '<span class="muted">Direct</span>'}</div></td>
+      <td><div class="trunc" style="max-width:200px">${l.ad_title ? esc(l.ad_title) : '<span class="muted">Direct</span>'}</div></td>
       <td>${ago(l.last_message_at)}</td>
       <td class="num">${l.value ? money(l.value) : '<span class="muted">—</span>'}</td>
     </tr>`).join('') || `<tr><td colspan="7" class="muted" style="text-align:center">No leads match.</td></tr>`
@@ -324,7 +326,7 @@ async function renderAI(tab) {
   const p = s.providers[s.ai_provider]
   $('#page').innerHTML = `
     <div class="page-head">
-      <div><h1>AI Agent</h1><div class="sub">${s.ai_enabled ? '🟢 On' : '⚪ Off'} · replies: ${s.ai_mode === 'auto' ? 'automatic' : 'draft (you press Send)'} · follow-ups: ${s.followup_enabled ? s.followup_mode : 'off'} · ${esc(p.label)}</div></div>
+      <div><h1>AI Agent</h1><div class="sub">${s.ai_enabled ? '<span class="dot on"></span>On' : '<span class="dot"></span>Off'} · replies: ${s.ai_mode === 'auto' ? 'automatic' : 'draft (you press Send)'} · follow-ups: ${s.followup_enabled ? s.followup_mode : 'off'} · ${esc(p.label)}</div></div>
       <div class="spacer"></div>
       <details class="help"><summary>? How it works</summary><div>
         1. A lead sends a WhatsApp message.<br>2. The AI waits ${s.ai_wait_sec}s (in case they send more), then reads the chat, your products and knowledge base.<br>
@@ -360,7 +362,7 @@ async function aiDrafts(status) {
         ${status === 'pending' ? `<button class="btn primary sm" data-send="${d.id}">Send</button><button class="btn sm" data-ignore="${d.id}">Ignore</button>` : ''}
         <a class="btn sm" href="#/inbox/${d.lead_id}">Open chat</a>
       </div>
-    </div>`).join('') || `<div class="card muted">${status === 'pending' ? 'Nothing waiting. 🎉 New AI drafts will appear here.' : 'Nothing here yet.'}</div>`
+    </div>`).join('') || `<div class="card muted">${status === 'pending' ? 'Nothing waiting. New AI drafts will appear here.' : 'Nothing here yet.'}</div>`
   $$('[data-send]').forEach((b) => (b.onclick = run(async () => {
     await api(`/drafts/${b.dataset.send}/send`, { body: { body: $(`[data-body="${b.dataset.send}"]`).value } }); toast('Sent'); renderAI(); refreshBadges()
   })))
@@ -523,7 +525,7 @@ async function renderSettings() {
         <h2>Practice & demo data</h2>
         <p class="small muted" style="margin:0">Pretend a customer clicked your ad and sent a WhatsApp message. Turn the AI Agent on first to watch it draft a reply.</p>
         <div class="row"><input id="simText" value="Hi, I saw your ad. How much is it?" style="flex:1"><button class="btn" id="simBtn">Simulate message</button></div>
-        ${META.demo ? `<div><button class="btn danger" id="clearDemo">❌ Delete all demo data</button></div><small class="muted">Do this before you connect your real WhatsApp. It cannot be undone.</small>` : '<small class="muted">Demo data has been cleared.</small>'}
+        ${META.demo ? `<div><button class="btn danger" id="clearDemo">${icon('trash')} Delete all demo data</button></div><small class="muted">Do this before you connect your real WhatsApp. It cannot be undone.</small>` : '<small class="muted">Demo data has been cleared.</small>'}
       </div>
       <div class="card">
         <h2>Lists</h2>
@@ -552,8 +554,8 @@ async function renderSettings() {
   })
   $('#aiTest').onclick = run(async () => {
     $('#aiTestRes').textContent = 'Testing…'
-    try { const r = await api('/ai/test', { body: {} }); $('#aiTestRes').innerHTML = `<span style="color:var(--ok)">✓ ${esc(r.reply)}</span>` }
-    catch (e) { $('#aiTestRes').innerHTML = `<span style="color:var(--bad)">✗ ${esc(e.message)}</span>` }
+    try { const r = await api('/ai/test', { body: {} }); $('#aiTestRes').innerHTML = `<span style="color:var(--ok)">${icon('check',14)} ${esc(r.reply)}</span>` }
+    catch (e) { $('#aiTestRes').innerHTML = `<span style="color:var(--bad)">${icon('x',14)} ${esc(e.message)}</span>` }
   })
 
   // Products
@@ -594,7 +596,7 @@ async function renderWaBox() {
   const box = $('#waBox'); if (!box) return
   const w = await api('/wa')
   const body = {
-    connected: `<p>✅ Connected as <b>+${esc(w.phone)}</b>. New messages arrive in the Inbox automatically.</p>
+    connected: `<p><span class="dot on"></span>Connected as <b>+${esc(w.phone)}</b>. New messages arrive in the Inbox automatically.</p>
       <div><button class="btn danger" id="waOut">Disconnect</button></div>`,
     qr: `<div class="row" style="align-items:flex-start">
         <div class="qr">${w.qr ? `<img src="${w.qr}" alt="WhatsApp QR code">` : '…'}</div>

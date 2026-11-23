@@ -87,7 +87,13 @@ details.help[open] > div {
 .brand.big span { color: var(--accent-2) }
 #nav { display: flex; flex-direction: column; gap: 4px }
 #nav a { display: flex; align-items: center; gap: 10px; color: #DCE5F5; padding: 9px 10px; border-radius: 10px; font-weight: 500 }
-#nav a i { font-style: normal; width: 20px; text-align: center }
+#nav a i, .logout i { display: inline-flex; width: 20px; justify-content: center; opacity: .85 }
+#nav a.on i { opacity: 1 }
+.logout { display: inline-flex; align-items: center; gap: 10px; color: #B9C7DE }
+.ico { flex: none; vertical-align: -3px }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #9AA4B2; margin-right: 6px }
+.dot.on { background: var(--ok) }
 #nav a:hover { background: rgba(255, 255, 255, .08) }
 #nav a.on { background: rgba(143, 181, 242, .22); color: #fff; box-shadow: inset 0 0 0 1px rgba(143, 181, 242, .5) }
 .count { margin-left: auto; background: #E5484D; color: #fff; font-size: 11px; border-radius: 999px; padding: 1px 7px }
