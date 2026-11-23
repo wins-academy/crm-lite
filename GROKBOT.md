@@ -54,7 +54,7 @@ server/broadcast.js  Drip broadcast, filters
 server/demo.js       Demo data
 db/schema.sql        All tables and how they connect
 public/index.html    Page shell + sidebar
-public/app.js        All pages (renderInbox, renderLeads, renderAI, renderBroadcast, renderSettings)
+public/app.js        All pages (renderInbox, renderLeads, renderLead = lead Profile, renderAI, renderBroadcast, renderSettings)
 public/app.css       Colours and layout (change :root colours to re-brand)
 ```
 

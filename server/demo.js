@@ -72,6 +72,14 @@ export async function seedDemo() {
         [lead.id, dir, body, dir === 'in' ? 'lead' : (i % 2 ? 'ai' : 'human'), new Date(t)])
       if (dir === 'in') lastIn = t; else lastOut = t
     }
+    // Stage history for the Profile timeline.
+    const path = { 'Following Up': ['Following Up'], Potential: ['Following Up', 'Potential'], Won: ['Following Up', 'Potential', 'Won'], Lost: ['Following Up', 'Lost'] }[stage] || []
+    let prev = 'New', et = now - startedHoursAgo * 3600e3 + 20 * 60e3
+    for (const st of path) {
+      et += 40 * 60e3
+      await q("INSERT INTO lead_events(lead_id, kind, detail, is_demo, created_at) VALUES($1,'stage',$2,TRUE,$3)", [lead.id, `${prev} → ${st}`, new Date(Math.min(et, now))])
+      prev = st
+    }
     const unread = script[script.length - 1][0] === 'in' ? 1 : 0
     await q('UPDATE leads SET last_message_at=$2, last_in_at=$3, last_out_at=$4, unread=$5 WHERE id=$1',
       [lead.id, new Date(t), lastIn && new Date(lastIn), lastOut && new Date(lastOut), i < 10 ? unread : 0])
@@ -89,14 +97,15 @@ export async function seedDemo() {
     }
   }
   // Two finished broadcasts so you can see the history.
-  const leads = await all('SELECT id FROM leads WHERE is_demo ORDER BY id')
-  for (const [name, body, days, slice] of [
-    ['October promo', 'Hi {{name}}! Our October baking class has 3 seats left. Reply YES to book 🎂', 20, [0, 12]],
-    ['Bootcamp reminder', 'Hi {{name}}, the Cafe Business Bootcamp starts next month. Want the full schedule?', 6, [10, 22]],
+  for (const [name, body, days] of [
+    ['Weekend class promo', 'Hi {{name}}! This Saturday\'s baking class has 3 seats left. Reply YES to book 🎂', 8],
+    ['Bootcamp reminder', 'Hi {{name}}, the Cafe Business Bootcamp starts next month. Want the full schedule?', 2],
   ]) {
+    // Only leads who already existed on the broadcast date.
+    const leads = await all("SELECT id FROM leads WHERE is_demo AND created_at < NOW() - ($1 || ' days')::interval ORDER BY id", [String(days + 0.5)])
     const b = await one(`INSERT INTO broadcasts(name, body, filters, interval_sec, status, is_demo, created_at)
                          VALUES($1,$2,'{}',60,'done',TRUE,$3) RETURNING id`, [name, body, new Date(now - days * 864e5)])
-    for (const l of leads.slice(...slice)) {
+    for (const l of leads) {
       await q("INSERT INTO broadcast_recipients(broadcast_id, lead_id, status, sent_at) VALUES($1,$2,'sent',$3)", [b.id, l.id, new Date(now - days * 864e5)])
     }
   }

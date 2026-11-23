@@ -192,6 +192,34 @@ table.t td select { padding: 4px 8px; font-size: 13px }
 .progress i { display: block; height: 100%; background: var(--ok) }
 .count-box { background: #EAF1FD; color: var(--accent); border-radius: 10px; padding: 10px 12px; font-weight: 600 }
 
+/* ---------- Lead profile ---------- */
+.avatar.lg { width: 44px; height: 44px; font-size: 18px }
+.head-value { text-align: right; line-height: 1.2 }
+.head-value span { font-size: 12px; color: var(--muted) }
+.head-value b { display: block; font-size: 20px; color: var(--ink) }
+.profile-page { display: grid; grid-template-columns: 340px 1fr; gap: 16px; align-items: start }
+.profile-side { display: flex; flex-direction: column; gap: 16px }
+.profile-side .card { display: flex; flex-direction: column; gap: 12px }
+.profile-side h2, .profile-main h2 { margin: 0 }
+.kpis.k4 { grid-template-columns: repeat(4, 1fr) }
+.kv { display: grid; grid-template-columns: 100px 1fr; gap: 8px 12px; margin: 0; font-size: 13px }
+.kv dt { color: var(--muted) }
+.kv dd { margin: 0 }
+.timeline { display: flex; flex-direction: column; margin-top: 12px }
+.tl { display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line) }
+.tl:last-child { border-bottom: 0 }
+.tl-ic { width: 28px; height: 28px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--ok-bg); color: var(--ok) }
+.tl.in .tl-ic { background: var(--line); color: var(--muted) }
+.tl.ai .tl-ic, .tl.muted-item .tl-ic { background: #E6EEFB; color: var(--accent) }
+.tl.followup .tl-ic, .tl.broadcast .tl-ic { background: var(--purple-bg); color: var(--purple) }
+.tl.event .tl-ic { background: var(--warn-bg); color: var(--warn) }
+.tl-body { flex: 1; min-width: 0 }
+.tl-top { display: flex; gap: 8px; align-items: baseline }
+.tl-top b { font-size: 13px }
+.tl-top small { margin-left: auto; color: var(--muted); white-space: nowrap }
+.tl-text { font-size: 13px; color: var(--text); white-space: pre-wrap; word-wrap: break-word; margin-top: 2px }
+.tl.muted-item .tl-text { color: var(--muted) }
+
 /* ---------- phones ---------- */
 @media (max-width: 900px) {
   .shell { flex-direction: column }
@@ -203,11 +231,11 @@ table.t td select { padding: 4px 8px; font-size: 13px }
   .side-foot { display: none }
   .inbox { grid-template-columns: 1fr }
   .inbox.has-lead .convs, .inbox:not(.has-lead) .chat, .inbox .profile { display: none }
-  .inbox.has-lead.show-profile .profile { display: flex }
-  .inbox.has-lead.show-profile .chat { display: none }
   .kpis { grid-template-columns: repeat(2, 1fr) }
   .settings-grid, .bc, .grid2 { grid-template-columns: 1fr }
   .settings-cols { columns: 1 }
+  .profile-page { grid-template-columns: 1fr }
+  .kpis.k4 { grid-template-columns: repeat(2, 1fr) }
   .provider-grid { grid-template-columns: repeat(2, 1fr) }
   .draft-card { grid-template-columns: 1fr }
   .page-head, .page-body { padding-left: 12px; padding-right: 12px }

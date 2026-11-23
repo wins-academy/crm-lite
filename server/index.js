@@ -136,6 +136,27 @@ app.get('/api/leads/:id', h(async (req, res) => {
   lead.draft = await one("SELECT * FROM ai_drafts WHERE lead_id=$1 AND status='pending' ORDER BY id DESC LIMIT 1", [req.params.id])
   res.json(lead)
 }))
+// Profile timeline: every message, AI draft, broadcast and stage change in one list.
+app.get('/api/leads/:id/timeline', h(async (req, res) => {
+  const id = req.params.id
+  const items = await all(`
+    SELECT 'message' AS type, m.created_at AS at, m.direction, m.sent_by, m.body, NULL AS detail FROM messages m WHERE m.lead_id=$1
+    UNION ALL
+    SELECT 'draft', COALESCE(d.decided_at, d.created_at), NULL, d.kind, d.body, d.status FROM ai_drafts d WHERE d.lead_id=$1 AND d.status <> 'sent'
+    UNION ALL
+    SELECT 'event', e.created_at, NULL, e.kind, NULL, e.detail FROM lead_events e WHERE e.lead_id=$1
+    UNION ALL
+    SELECT 'broadcast', r.sent_at, NULL, r.status, b.name, NULL FROM broadcast_recipients r JOIN broadcasts b ON b.id=r.broadcast_id
+      WHERE r.lead_id=$1 AND r.sent_at IS NOT NULL AND NOT EXISTS
+        (SELECT 1 FROM messages m WHERE m.lead_id=r.lead_id AND m.sent_by='broadcast' AND ABS(EXTRACT(EPOCH FROM m.created_at - r.sent_at)) < 5)
+    ORDER BY at DESC`, [id])
+  const stats = await one(`SELECT
+    (SELECT COUNT(*) FROM messages WHERE lead_id=$1)::int AS messages,
+    (SELECT COUNT(*) FROM messages WHERE lead_id=$1 AND direction='in')::int AS from_lead,
+    (SELECT COUNT(*) FROM messages WHERE lead_id=$1 AND sent_by IN ('ai','followup'))::int AS by_ai,
+    (SELECT COUNT(*) FROM broadcast_recipients WHERE lead_id=$1 AND status='sent')::int AS broadcasts`, [id])
+  res.json({ items, stats })
+}))
 app.post('/api/leads/:id/read', h(async (req, res) => {
   await q('UPDATE leads SET unread=0 WHERE id=$1', [req.params.id]); res.json({ ok: true })
 }))
@@ -151,6 +172,13 @@ app.post('/api/leads/:id/ai-write', h(async (req, res) => {
 }))
 app.patch('/api/leads/:id', h(async (req, res) => {
   const allowed = ['name', 'stage', 'area', 'tags', 'notes']
+  if ('stage' in req.body) {
+    const before = await one('SELECT stage, is_demo FROM leads WHERE id=$1', [req.params.id])
+    if (before && before.stage !== req.body.stage) {
+      await q('INSERT INTO lead_events(lead_id, kind, detail, is_demo) VALUES($1,$2,$3,$4)',
+        [req.params.id, 'stage', `${before.stage} → ${req.body.stage}`, before.is_demo])
+    }
+  }
   for (const k of allowed) {
     if (k in req.body) await q(`UPDATE leads SET ${k}=$2 WHERE id=$1`, [req.params.id, k === 'tags' ? (req.body.tags || []).map(String).filter(Boolean) : String(req.body[k] ?? '')])
   }

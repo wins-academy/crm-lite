@@ -78,12 +78,12 @@ async function refreshBadges() {
   $('#navDrafts').hidden = !stats.pending; $('#navDrafts').textContent = stats.pending
 }
 
-const PAGES = { inbox: renderInbox, leads: renderLeads, ai: renderAI, broadcast: renderBroadcast, settings: renderSettings }
+const PAGES = { inbox: renderInbox, leads: renderLeads, lead: renderLead, ai: renderAI, broadcast: renderBroadcast, settings: renderSettings }
 let current = null
 function route() {
   const [, page = 'inbox', arg] = location.hash.split('/')
   const name = PAGES[page] ? page : 'inbox'
-  $$('#nav a').forEach((a) => a.classList.toggle('on', a.dataset.page === name))
+  $$('#nav a').forEach((a) => a.classList.toggle('on', a.dataset.page === (name === 'lead' ? 'leads' : name)))
   current = { name, arg }
   PAGES[name](arg)
 }
@@ -183,7 +183,7 @@ async function openLead(id, keepInput = false) {
       <button class="btn sm mobile-only" id="backBtn">←</button>
       <div class="avatar">${esc(initial(lead))}</div>
       <div style="flex:1"><div class="name">${esc(lead.name || lead.phone)}</div><small class="muted">${esc(lead.phone)}</small></div>
-      <button class="btn sm mobile-only" id="profBtn">Profile</button>
+      <a class="btn sm" href="#/lead/${lead.id}">${icon('user', 14)} Profile</a>
     </div>
     <div class="msgs" id="msgs">${msgs}</div>
     ${lead.draft ? `
@@ -218,7 +218,6 @@ async function openLead(id, keepInput = false) {
     $('#draftIgnore').onclick = run(async () => { await api(`/drafts/${lead.draft.id}/ignore`, { body: {} }); openLead(id); refreshBadges() })
   }
   $('#backBtn').onclick = () => { inbox.leadId = null; location.hash = '#/inbox' ; $('#inbox').classList.remove('has-lead') }
-  $('#profBtn').onclick = () => $('#inbox').classList.toggle('show-profile')
 
   renderProfile(lead)
 }
@@ -226,7 +225,6 @@ async function openLead(id, keepInput = false) {
 function renderProfile(lead) {
   const ids = new Set(lead.products.map((p) => p.id))
   $('#profile').innerHTML = `
-    <button class="btn sm mobile-only" onclick="document.getElementById('inbox').classList.remove('show-profile')">← Back to chat</button>
     ${lead.ad ? `<div class="ad-card"><small class="muted">From Facebook ad (Click to WhatsApp)</small><br><b>${esc(lead.ad.name)}</b>
        ${lead.ad.ad_id ? `<br><small class="muted">Ad ID ${esc(lead.ad.ad_id)}</small>` : ''}</div>`
       : `<div class="ad-card"><small class="muted">Source</small><br><b>Messaged you directly</b></div>`}
@@ -310,10 +308,105 @@ async function loadLeads() {
       <td>${ago(l.last_message_at)}</td>
       <td class="num">${l.value ? money(l.value) : '<span class="muted">—</span>'}</td>
     </tr>`).join('') || `<tr><td colspan="7" class="muted" style="text-align:center">No leads match.</td></tr>`
-  $$('#leadRows tr.click').forEach((tr) => (tr.onclick = (e) => { if (e.target.tagName !== 'SELECT') location.hash = '#/inbox/' + tr.dataset.id }))
+  $$('#leadRows tr.click').forEach((tr) => (tr.onclick = (e) => { if (e.target.tagName !== 'SELECT') location.hash = '#/lead/' + tr.dataset.id }))
   $$('[data-stage]').forEach((s) => (s.onchange = run(async () => {
     await api('/leads/' + s.dataset.stage, { method: 'PATCH', body: { stage: s.value } }); toast('Stage updated')
   })))
+}
+
+// =====================================================================
+// LEAD PROFILE — one page with everything about one lead
+// =====================================================================
+async function renderLead(id) {
+  const [lead, tl] = await Promise.all([api('/leads/' + id), api(`/leads/${id}/timeline`)])
+  const ids = new Set(lead.products.map((p) => p.id))
+  const firstAt = lead.messages[0]?.created_at || lead.created_at
+  $('#page').innerHTML = `
+    <div class="page-head">
+      <a class="btn sm" href="#/leads">${icon('back', 14)} Leads</a>
+      <div class="avatar lg">${esc(initial(lead))}</div>
+      <div><h1>${esc(lead.name || '(no name)')}</h1><div class="sub">${esc(lead.phone)} · ${stageTag(lead.stage)}</div></div>
+      <div class="spacer"></div>
+      <div class="head-value"><span>Value</span><b>${money(lead.value)}</b></div>
+      <a class="btn primary" href="#/inbox/${lead.id}">${icon('chat', 15)} Open chat</a>
+      <button class="btn danger" id="delLead">${icon('trash', 15)} Delete</button>
+    </div>
+    <div class="page-body profile-page">
+      <div class="profile-side">
+        <div class="card">
+          <h2>Details</h2>
+          <div class="field"><span>Name</span><input id="pName" value="${esc(lead.name)}"></div>
+          <div class="grid2">
+            <div class="field"><span>Stage</span><select id="pStage">${META.stages.map((s) => `<option ${s === lead.stage ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></div>
+            <div class="field"><span>Area</span><select id="pArea"><option value="">—</option>${META.areas.map((s) => `<option ${s === lead.area ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></div>
+          </div>
+          <div class="field"><span>Tags (comma separated)</span><input id="pTags" value="${esc(lead.tags.join(', '))}" placeholder="VIP, Referral"></div>
+          <div class="field"><span>Notes</span><textarea id="pNotes" rows="4">${esc(lead.notes)}</textarea></div>
+          <small class="muted">Changes save automatically.</small>
+        </div>
+        <div class="card">
+          <h2>Source</h2>
+          <dl class="kv">
+            <dt>Came from</dt><dd>${lead.ad ? `<b>${esc(lead.ad.name)}</b><br><small class="muted">Facebook ad · Click to WhatsApp${lead.ad.ad_id ? ' · ID ' + esc(lead.ad.ad_id) : ''}</small>` : 'Messaged you directly'}</dd>
+            <dt>First contact</dt><dd>${new Date(firstAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</dd>
+          </dl>
+        </div>
+        <div class="card">
+          <h2>Interested in</h2>
+          <div class="chips">${META.products.map((p) => `<span class="chip ${ids.has(p.id) ? 'on' : ''}" data-pid="${p.id}">${esc(p.name)}<small>${money(p.price)}</small></span>`).join('') || '<small class="muted">Add products in Settings first.</small>'}</div>
+          ${lead.products.some((p) => p.auto) ? `<small class="muted">${icon('check', 12)} picked automatically from the ad</small>` : ''}
+        </div>
+      </div>
+      <div class="profile-main">
+        <div class="kpis k4">
+          <div class="kpi"><span>Messages</span><b>${tl.stats.messages}</b></div>
+          <div class="kpi"><span>Last contact</span><b>${ago(lead.last_message_at)}</b></div>
+          <div class="kpi"><span>Sent by AI</span><b>${tl.stats.by_ai}</b></div>
+          <div class="kpi"><span>Broadcasts received</span><b>${tl.stats.broadcasts}</b></div>
+        </div>
+        <div class="card">
+          <h2>Timeline</h2>
+          <div class="timeline">${tl.items.map(timelineItem).join('') || '<p class="muted">Nothing yet.</p>'}</div>
+        </div>
+      </div>
+    </div>`
+  const save = run(async (patch) => { await api('/leads/' + id, { method: 'PATCH', body: patch }); toast('Saved'); if (patch.stage) renderLead(id) })
+  $('#pName').onchange = (e) => save({ name: e.target.value })
+  $('#pStage').onchange = (e) => save({ stage: e.target.value })
+  $('#pArea').onchange = (e) => save({ area: e.target.value })
+  $('#pTags').onchange = (e) => save({ tags: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })
+  $('#pNotes').onchange = (e) => save({ notes: e.target.value })
+  $$('[data-pid]').forEach((c) => (c.onclick = run(async () => {
+    c.classList.toggle('on')
+    await api(`/leads/${id}/products`, { method: 'PUT', body: { product_ids: $$('[data-pid].on').map((x) => Number(x.dataset.pid)) } })
+    renderLead(id)
+  })))
+  $('#delLead').onclick = run(async () => {
+    if (!confirm('Delete this lead and the whole conversation? This cannot be undone.')) return
+    await api('/leads/' + id, { method: 'DELETE' }); toast('Lead deleted'); location.hash = '#/leads'
+  })
+}
+
+function timelineItem(it) {
+  const when = new Date(it.at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+  let ic = 'chat', cls = '', title = '', body = ''
+  if (it.type === 'message') {
+    cls = it.direction === 'in' ? 'in' : it.sent_by
+    title = it.direction === 'in' ? 'Lead wrote' : ({ human: 'You replied', ai: 'AI replied', followup: 'AI follow-up', broadcast: 'Broadcast sent' }[it.sent_by] || 'Sent')
+    ic = it.sent_by === 'ai' || it.sent_by === 'followup' ? 'ai' : it.sent_by === 'broadcast' ? 'broadcast' : 'chat'
+    body = esc(it.body)
+  } else if (it.type === 'draft') {
+    ic = 'draft'; cls = 'muted-item'
+    title = it.detail === 'pending' ? 'AI draft waiting for you' : 'AI draft ignored'
+    body = esc(it.body)
+  } else if (it.type === 'event') {
+    ic = 'flag'; cls = 'event'
+    title = 'Stage changed'; body = esc(it.detail)
+  } else if (it.type === 'broadcast') {
+    ic = 'broadcast'; cls = 'broadcast'
+    title = 'Broadcast received'; body = esc(it.body)
+  }
+  return `<div class="tl ${cls}"><div class="tl-ic">${icon(ic, 14)}</div><div class="tl-body"><div class="tl-top"><b>${title}</b><small>${when}</small></div><div class="tl-text">${body}</div></div></div>`
 }
 
 // =====================================================================
