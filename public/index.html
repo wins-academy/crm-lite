@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CRM Lite</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <!-- Login / first-time setup -->
+  <div id="auth" class="auth" hidden>
+    <form id="authForm" class="auth-card">
+      <div class="brand big">CRM <span>Lite</span></div>
+      <p id="authHint" class="muted"></p>
+      <input id="authPw" type="password" placeholder="Password" autocomplete="current-password" required>
+      <button class="btn primary" type="submit" id="authBtn">Log in</button>
+      <p id="authErr" class="err"></p>
+    </form>
+  </div>
+
+  <!-- App -->
+  <div id="app" class="shell" hidden>
+    <aside class="side">
+      <div class="brand">CRM <span>Lite</span><small id="bizName"></small></div>
+      <nav id="nav">
+        <a href="#/inbox" data-page="inbox"><i>💬</i>Inbox <b id="navUnread" class="count" hidden></b></a>
+        <a href="#/leads" data-page="leads"><i>👥</i>Leads</a>
+        <a href="#/ai" data-page="ai"><i>✨</i>AI Agent <b id="navDrafts" class="count" hidden></b></a>
+        <a href="#/broadcast" data-page="broadcast"><i>📣</i>Broadcast</a>
+        <a href="#/settings" data-page="settings"><i>⚙️</i>Settings</a>
+      </nav>
+      <div class="side-foot">
+        <a href="#/settings" id="waPill" class="wa-pill">WhatsApp: …</a>
+        <button class="link" id="logoutBtn">Log out</button>
+      </div>
+    </aside>
+    <main>
+      <div id="demoBar" class="demo-bar" hidden>
+        <b>Demo data</b> — these leads are made up so you can try every button safely. Nothing is sent to real people.
+        <a href="#/settings">Clear demo data when you are ready →</a>
+      </div>
+      <div id="page"></div>
+    </main>
+  </div>
+  <div id="toast" class="toast" hidden></div>
+  <script src="/app.js" type="module"></script>
+</body>
+</html>

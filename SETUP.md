@@ -1,0 +1,121 @@
+# Setup guide · 安装指南
+
+Follow these steps in order. Your AI assistant (Grok Bot, Claude Code or Codex) can walk you through each one — just say:
+
+> "Read GROKBOT.md (or CLAUDE.md) in this repo and set up CRM Lite with me step by step."
+
+按顺序做。也可以直接跟你的 AI 说：「读这个 repo 的 GROKBOT.md，一步步带我把 CRM Lite 搭起来。」
+
+---
+
+## ✅ Checklist: what you need · 你要准备的东西
+
+| # | Sign up / prepare · 注册或准备 | What it's for · 用来做什么 | Cost · 费用 |
+|---|---|---|---|
+| 1 | **GitHub** account — github.com | Get your own copy of this code · 存你自己的副本 | Free |
+| 2 | **Railway** account — railway.com (sign in with GitHub) | Runs the CRM + database online · 在线运行系统和数据库 | ~USD 5 / month |
+| 3 | A **WhatsApp number** (spare phone or WhatsApp Business) | Scan QR to connect · 扫码绑定 | — |
+| 4 | **Facebook Page + Meta ad account** | Run Click-to-WhatsApp ads · 跑「点击到 WhatsApp」广告 | Your ad budget |
+| 5 | **One AI API key** (pick one): xAI Grok — console.x.ai · Anthropic Claude — console.anthropic.com · OpenAI — platform.openai.com · Google Gemini — aistudio.google.com | AI Agent replies to leads · AI 回复客户 | Pay per use (a few USD/month for small volume) |
+| 6 | **An AI coding assistant**: Grok Bot (used in class), Claude Code or Codex | Walks you through setup, then customizes the CRM · 带你搭建、之后帮你改 | Subscription |
+
+> ⚠️ **About WhatsApp · 关于 WhatsApp**
+> CRM Lite connects by QR code, like WhatsApp Web. This is **not** an official WhatsApp API.
+> It is built to **reply to and follow up with people who message you first** (e.g. from your Click-to-WhatsApp ads).
+> Do **not** use it to blast strangers — WhatsApp will ban the number. Use a spare or business number.
+> 这不是官方接口。只用来回复和跟进主动找你的人。拿来群发陌生号码会被封号。
+
+---
+
+## Step 1 · Get your own copy on GitHub · 复制一份到你的 GitHub
+
+1. Accept the invitation email to this private repo.
+2. Open the repo → click **Use this template → Create a new repository** (or **Fork**).
+3. Name it e.g. `my-crm`, set it to **Private**, click **Create**.
+
+✔ Check: you see `my-crm` under your own GitHub account.
+
+## Step 2 · Deploy on Railway · 部署到 Railway
+
+1. Go to **railway.com** → **Login with GitHub**.
+2. **New Project → Deploy from GitHub repo** → pick `my-crm`. (Allow Railway to access the repo if asked.)
+3. In the same project click **+ Create → Database → PostgreSQL**.
+4. Click your app service (not the database) → **Variables → New Variable**:
+   - Name `DATABASE_URL` · Value `${{Postgres.DATABASE_URL}}`
+5. App service → **Settings → Networking → Generate Domain**.
+6. Wait for the deploy to turn green (1–3 minutes).
+
+✔ Check: opening the domain shows the **CRM Lite** login screen.
+
+## Step 3 · First login + tour the demo · 第一次登录，看模拟数据
+
+1. Open your Railway domain, create the admin password (at least 8 characters). Save it somewhere safe.
+2. Look around — everything you see is **demo data** (a pretend baking school):
+   - **Inbox**: chats from leads. The right panel shows which **Facebook ad** they came from and what product they want.
+   - **Leads**: everyone in a table. Value = price of products they're interested in.
+   - **AI Agent**: replies the AI drafted, waiting for you to Send or Ignore.
+   - **Broadcast**: send one message to a filtered group of leads, slowly (drip).
+   - **Settings**: WhatsApp, AI, products, ad → product mapping.
+
+✔ Check: you can open a chat, send a reply to a demo lead, and press Send on an AI draft.
+(Demo leads are fake — nothing is really sent.)
+
+## Step 4 · Connect AI · 接上 AI
+
+1. Get an API key from the provider you chose (checklist #5). Add a few dollars of credit if needed.
+2. CRM → **Settings → AI provider** → click your provider → paste the key → **Save** → **Test connection**.
+3. **AI Agent → Settings** → tick **AI Agent on**, keep **Draft — I press Send** → **Save**.
+4. **Settings → Practice & demo data → Simulate message**. Wait ~45 seconds.
+
+✔ Check: **AI Agent → Waiting** shows a new draft written by your AI.
+
+## Step 5 · Connect your real WhatsApp · 扫码绑 WhatsApp
+
+1. **Settings → Practice & demo data → ❌ Delete all demo data** (do this first, it can't be undone).
+2. **Settings → Lists**: change stages / areas if you want. **Products**: add what you really sell, with prices.
+3. **Settings → WhatsApp → Show QR code**.
+4. On your phone: WhatsApp → **⋮ / Settings → Linked devices → Link a device** → scan.
+5. From another phone, send a WhatsApp message to your number.
+
+✔ Check: the message appears in **Inbox** within a few seconds, and a new lead appears in **Leads**.
+
+## Step 6 · Connect Facebook ads · 接上 Facebook 广告
+
+1. In **Meta Ads Manager** create a campaign with objective **Engagement** (or **Leads**) → conversion location **WhatsApp** → choose the number you just connected.
+2. When someone clicks the ad and messages you, CRM Lite saves **which ad** they came from (Inbox right panel → "From Facebook ad").
+3. **Settings → Facebook ads → product**: the ad appears after its first lead. Choose which product it sells.
+   From then on every lead from that ad gets that product automatically.
+
+✔ Check: a test click on your ad shows the ad name in the lead's profile.
+
+## Step 7 · Daily use · 日常使用
+
+- Reply in **Inbox**, or let the AI draft and you press Send.
+- Turn on **Follow-ups** (AI Agent → Settings) to nudge quiet leads on day 2, 5 and 10.
+- When you trust the AI, switch to **Send automatically** (it still stops if you replied yourself recently, and never sends at night).
+- Fill in **AI Agent → Knowledge base** with your FAQ: location, schedule, payment, refund policy.
+
+## Step 8 · Make it yours · 开始定制
+
+Ask your AI assistant, for example:
+
+- "Add a **Birthday** field to leads and show it in the Inbox profile."
+- "Change the stages to: New, Quoted, Paid, Delivered, Lost."
+- "Make the AI reply in a more casual Malaysian style, mixing English and 华语."
+- "Add a page that shows how many leads each Facebook ad brought this month."
+
+After the AI changes code: it commits and pushes to GitHub → Railway redeploys automatically in ~2 minutes.
+
+---
+
+### Running on your own computer (optional) · 在自己电脑上跑（可选）
+
+Needs Node.js 20+ and PostgreSQL.
+
+```bash
+npm install
+cp .env.example .env   # then edit DATABASE_URL
+DATABASE_URL=postgres://localhost/crmlite npm run dev
+```
+
+Open http://localhost:3000

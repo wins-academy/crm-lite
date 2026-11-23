@@ -1,0 +1,23 @@
+{
+  "name": "crm-lite",
+  "version": "1.0.0",
+  "description": "A lite WhatsApp CRM for Click-to-WhatsApp ad leads: Inbox, Leads, AI Agent, Broadcast.",
+  "type": "module",
+  "main": "server/index.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js"
+  },
+  "license": "UNLICENSED",
+  "private": true,
+  "dependencies": {
+    "baileys": "^7.0.0-rc14",
+    "express": "^5.3.0",
+    "pg": "^8.23.1",
+    "pino": "^10.4.0",
+    "qrcode": "^1.5.4"
+  }
+}
