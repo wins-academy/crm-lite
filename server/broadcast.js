@@ -63,7 +63,12 @@ export async function broadcastTick() {
         await q("UPDATE broadcast_recipients SET status='sent', sent_at=NOW() WHERE broadcast_id=$1 AND lead_id=$2", [b.id, next.lead_id])
       } catch (e) {
         console.error('[broadcast] send failed:', e.message)
-        await q("UPDATE broadcast_recipients SET status='failed', sent_at=NOW() WHERE broadcast_id=$1 AND lead_id=$2", [b.id, next.lead_id])
+        if (!next.is_demo && wa.status !== 'connected') {
+          // WhatsApp dropped: put this person back in the queue and try again when it reconnects.
+          await q("UPDATE broadcast_recipients SET status='queued', sent_at=NULL WHERE broadcast_id=$1 AND lead_id=$2", [b.id, next.lead_id])
+        } else {
+          await q("UPDATE broadcast_recipients SET status='failed', sent_at=NOW() WHERE broadcast_id=$1 AND lead_id=$2", [b.id, next.lead_id])
+        }
       }
     }
   } finally { busy = false }
