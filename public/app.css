@@ -115,6 +115,10 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: h
 
 /* ---------- Inbox ---------- */
 .inbox { display: grid; grid-template-columns: 320px 1fr 320px; height: 100% }
+.inbox:not(.has-lead) { grid-template-columns: 320px 1fr }
+.inbox:not(.has-lead) .profile { display: none }
+.empty p { margin: 10px 0 4px; color: var(--ink); font-weight: 600 }
+.empty svg { color: var(--muted) }
 .convs { border-right: 1px solid var(--border); background: #fff; display: flex; flex-direction: column; min-height: 0 }
 .convs-tools { padding: 12px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--line) }
 .convs-list { overflow: auto; flex: 1 }
@@ -229,7 +233,7 @@ table.t td select { padding: 4px 8px; font-size: 13px }
   #nav { flex-direction: row }
   #nav a { padding: 8px; white-space: nowrap; font-size: 13px }
   .side-foot { display: none }
-  .inbox { grid-template-columns: 1fr }
+  .inbox, .inbox:not(.has-lead) { grid-template-columns: 1fr }
   .inbox.has-lead .convs, .inbox:not(.has-lead) .chat, .inbox .profile { display: none }
   .kpis { grid-template-columns: repeat(2, 1fr) }
   .settings-grid, .bc, .grid2 { grid-template-columns: 1fr }
@@ -243,3 +247,9 @@ table.t td select { padding: 4px 8px; font-size: 13px }
   .bubble { max-width: 85% }
 }
 @media (min-width: 901px) { .mobile-only { display: none !important } }
+
+.bc-side { display: flex; flex-direction: column; gap: 16px }
+.pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; background: #fff; color: var(--ink) }
+.pill em { font-style: normal; color: var(--muted) }
+.pill.ok { border-color: #bfe3cc; background: #eef9f2 }

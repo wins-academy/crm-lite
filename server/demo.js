@@ -23,10 +23,10 @@ const TAGS = [[], [], ['VIP'], ['Referral'], [], ['Price sensitive'], []]
 
 // Short conversation scripts. {p} = product name, {price} = price.
 const SCRIPTS = [
-  [['in', 'Hi, can I know more about {p}?'], ['out', 'Hi {n}! Sure 😊 {p} is RM{price}. Next class is this Saturday 10am. Would you like a seat?'], ['in', 'Where is the location?'], ['out', 'We are at Petaling Jaya, near the LRT. I can send the map 👍']],
+  [['in', 'Hi, can I know more about {p}?'], ['out', 'Hi {n}! Sure! {p} is RM{price}. Next class is this Saturday 10am. Would you like a seat?'], ['in', 'Where is the location?'], ['out', 'We are at Petaling Jaya, near the LRT. I can send the map']],
   [['in', '你好，我想问 {p} 几时开课？'], ['out', '你好 {n}！下一班是本周六早上10点，学费 RM{price}。要帮你留位吗？'], ['in', '可以分期吗？']],
   [['in', 'Hello, is {p} suitable for beginners?'], ['out', 'Yes! Most of our students are beginners. Everything is hands-on.'], ['in', 'Ok let me check with my husband first']],
-  [['in', 'Saya nak tanya pasal {p}'], ['out', 'Hai {n}! {p} RM{price}, kelas hujung minggu ni. Nak saya simpan tempat?'], ['in', 'Ok boleh, saya nak daftar'], ['out', 'Terima kasih! Saya hantar link bayaran ya 🙏'], ['in', 'Dah bayar, terima kasih']],
+  [['in', 'Saya nak tanya pasal {p}'], ['out', 'Hai {n}! {p} RM{price}, kelas hujung minggu ni. Nak saya simpan tempat?'], ['in', 'Ok boleh, saya nak daftar'], ['out', 'Terima kasih! Saya hantar link bayaran ya'], ['in', 'Dah bayar, terima kasih']],
   [['in', 'Price?']],
   [['in', 'Hi I saw your ad. Got weekday class?'], ['out', 'Hi {n}! Currently weekend only, but we open a weekday class if 6 people sign up. Shall I put you on the list?']],
 ]
@@ -89,9 +89,9 @@ export async function seedDemo() {
     const first = n.split(' ')[0], prod = PRODUCTS[pi][0], price = PRODUCTS[pi][1]
     const DRAFTS = {
       1: `可以的 ${first}！${prod} 可以分 2 期，每期 RM${price / 2}。要帮你留本周六的位子吗？`,
-      2: `No problem ${first}, take your time 😊 Shall I send you the class photos so you can show him?`,
-      3: `Terima kasih ${first}! Bayaran diterima. Jumpa Sabtu ni, 10 pagi 🙏`,
-      4: `Hi ${first}! ${prod} is RM${price}, all materials included. Next class is this Saturday 10am – want me to save you a seat? 😊`,
+      2: `No problem ${first}, take your time. Shall I send you the class photos so you can show him?`,
+      3: `Terima kasih ${first}! Bayaran diterima. Jumpa Sabtu ni, 10 pagi`,
+      4: `Hi ${first}! ${prod} is RM${price}, all materials included. Next class is this Saturday 10am – want me to save you a seat?`,
     }
     if (unread && i < 14 && DRAFTS[i % SCRIPTS.length]) {
       await q('INSERT INTO ai_drafts(lead_id, kind, body, tokens, is_demo) VALUES($1,$2,$3,$4,TRUE)', [lead.id, 'reply', DRAFTS[i % SCRIPTS.length], 1800])
@@ -99,7 +99,7 @@ export async function seedDemo() {
   }
   // Two finished broadcasts so you can see the history.
   for (const [name, body, days] of [
-    ['Weekend class promo', 'Hi {{name}}! This Saturday\'s baking class has 3 seats left. Reply YES to book 🎂', 8],
+    ['Weekend class promo', 'Hi {{name}}! This Saturday\'s baking class has 3 seats left. Reply YES to book.', 8],
     ['Bootcamp reminder', 'Hi {{name}}, the Cafe Business Bootcamp starts next month. Want the full schedule?', 2],
   ]) {
     // Only leads who already existed on the broadcast date.

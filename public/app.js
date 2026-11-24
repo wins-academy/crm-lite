@@ -137,7 +137,7 @@ function renderInbox(arg) {
   $$('[data-aw]').forEach((c) => (c.onclick = () => { inbox.awaiting = c.dataset.aw === '1'; renderInbox() }))
   loadConvs()
   if (inbox.leadId) openLead(inbox.leadId)
-  else $('#chat').innerHTML = `<div class="empty">Pick a conversation on the left.</div>`
+  else $('#chat').innerHTML = `<div class="empty"><div>${icon('chat', 28)}<p>Pick a conversation on the left.</p><small class="muted">The lead's profile and ad source show up here.</small></div></div>`
 }
 async function loadConvs() {
   const list = await api(`/conversations?q=${encodeURIComponent(inbox.q)}&awaiting=${inbox.awaiting ? 1 : 0}`)
@@ -415,7 +415,7 @@ async function renderAI(tab) {
   const p = s.providers[s.ai_provider]
   $('#page').innerHTML = `
     <div class="page-head">
-      <div><h1>AI Agent</h1><div class="sub">${s.ai_enabled ? '<span class="dot on"></span>On' : '<span class="dot"></span>Off'} · replies: ${s.ai_mode === 'auto' ? 'automatic' : 'draft (you press Send)'} · follow-ups: ${s.followup_enabled ? s.followup_mode : 'off'} · ${esc(p.label)}</div></div>
+      <div><h1>AI Agent</h1><div class="pills"><span class="pill ${s.ai_enabled ? 'ok' : ''}"><span class="dot ${s.ai_enabled ? 'on' : ''}"></span>AI Agent ${s.ai_enabled ? 'on' : 'off'}</span><span class="pill"><em>Replies</em>${s.ai_mode === 'auto' ? 'Automatic' : 'Draft, you press Send'}</span><span class="pill"><em>Follow-ups</em>${s.followup_enabled ? (s.followup_mode === 'auto' ? 'Automatic' : 'Draft') : 'Off'}</span><span class="pill"><em>Model</em>${esc(p.label)}</span></div></div>
       <div class="spacer"></div>
       <details class="help"><summary>? How it works</summary><div>
         1. A lead sends a WhatsApp message.<br>2. The AI waits ${s.ai_wait_sec}s (in case they send more), then reads the chat, your products and knowledge base.<br>
@@ -542,13 +542,17 @@ async function renderBroadcast() {
         <div class="field"><span>Skip people who got these broadcasts</span><div class="chips">${chips('exclude_broadcasts', META.broadcasts, (b) => b.name, (b) => b.id)}</div></div>
         <div class="field"><span>Skip people who got any broadcast in the last (days)</span><input id="bDays" type="number" value="7" style="width:100px"></div>
         <div class="count-box" id="bCount">…</div>
-        <h2 style="margin-top:8px">2 · Message</h2>
+      </div>
+      <div class="bc-side">
+      <div class="card">
+        <h2>2 · Message</h2>
         <div class="field"><span>Name (only you see this)</span><input id="bName" placeholder="e.g. December promo"></div>
         <div class="field"><span>Message — use {{name}} for their name</span><textarea id="bBody" rows="5" placeholder="Hi {{name}}! …"></textarea></div>
         <div class="field"><span>Seconds between each message (min 20)</span><input id="bInt" type="number" value="60" style="width:100px"></div>
         <div><button class="btn primary" id="bStart">Start broadcast</button></div>
       </div>
       <div><h2>History</h2><div class="table-wrap"><table class="t"><thead><tr><th>Broadcast</th><th>Progress</th><th class="num">Replied</th><th></th></tr></thead><tbody id="bRows"></tbody></table></div></div>
+      </div>
     </div>`
   const preview = run(async () => {
     f.exclude_days = Number($('#bDays').value) || 0

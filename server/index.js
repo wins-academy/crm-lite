@@ -351,7 +351,7 @@ app.post('/api/demo/simulate', h(async (req, res) => {
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }))
 
 // ---------------- Pages ----------------
-app.use(express.static(path.join(__dirname, '..', 'public')))
+app.use(express.static(path.join(__dirname, '..', 'public'), { setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache') }))
 app.get('/{*any}', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'index.html')))
 
 // ---------------- Start ----------------
