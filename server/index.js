@@ -12,6 +12,7 @@ import { onLeadMessage, writeMessage, followupTick } from './agent.js'
 import { PROVIDERS, chat } from './ai.js'
 import { matchLeads, createBroadcast, broadcastTick } from './broadcast.js'
 import { seedDemo, clearDemo, hasDemo } from './demo.js'
+import { mountBotApi, wakeBot, testWake, newBotToken } from './botlink.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const app = express()
@@ -73,6 +74,9 @@ app.post('/api/login', h(async (req, res) => {
   res.json({ ok: true })
 }))
 app.post('/api/logout', (req, res) => { setCookie(req, res, '', 0); res.json({ ok: true }) })
+
+// Grok Bot API (/api/bot/...): uses its own token instead of the login. See server/botlink.js.
+mountBotApi(app)
 
 // Everything below needs login.
 app.use('/api', (req, res, next) => {
@@ -270,7 +274,10 @@ const EDITABLE = ['ai_enabled', 'ai_mode', 'ai_provider', 'ai_model', 'ai_wait_s
   'business_name', 'ai_persona', 'knowledge_base', 'followup_enabled', 'followup_mode', 'followup_days', 'send_hours',
   'timezone', 'stages', 'areas']
 app.get('/api/settings', h(async (req, res) => {
-  const s = await getSettings([...EDITABLE, 'ai_keys'])
+  const s = await getSettings([...EDITABLE, 'ai_keys', 'bot_enabled', 'bot_wake_url', 'bot_wake_key', 'bot_token_hash'])
+  // Grok Bot connection: never send the secret key or token back, only whether one is saved.
+  s.bot_wake_key = s.bot_wake_key ? '••••' + String(s.bot_wake_key).slice(-4) : ''
+  s.bot_token_set = !!s.bot_token_hash; delete s.bot_token_hash
   // Never send full API keys to the browser: only whether one is saved + last 4 characters.
   s.ai_keys = Object.fromEntries(Object.entries(s.ai_keys || {}).filter(([, v]) => v).map(([k, v]) => [k, '••••' + String(v).slice(-4)]))
   s.providers = Object.fromEntries(Object.entries(PROVIDERS).map(([k, p]) => [k, { label: p.label, defaultModel: p.defaultModel, keyHint: p.keyHint }]))
@@ -293,6 +300,14 @@ app.put('/api/settings', h(async (req, res) => {
     if ((k === 'stages' || k === 'areas') && !(Array.isArray(v) && v.length)) throw fail(`${k}: enter at least one`)
     await setSetting(k, v)
   }
+  // Grok Bot connection
+  if ('bot_enabled' in req.body) await setSetting('bot_enabled', !!req.body.bot_enabled)
+  if ('bot_wake_url' in req.body) {
+    const u = String(req.body.bot_wake_url || '').trim()
+    if (u && !/^https:\/\/[^\s]+$/.test(u)) throw fail('Webhook URL must start with https://')
+    await setSetting('bot_wake_url', u)
+  }
+  if (req.body.bot_wake_key) await setSetting('bot_wake_key', String(req.body.bot_wake_key).trim())
   if (req.body.ai_key && req.body.ai_key_provider in PROVIDERS) {
     const keys = await getSetting('ai_keys')
     await setSetting('ai_keys', { ...keys, [req.body.ai_key_provider]: String(req.body.ai_key).trim() })
@@ -328,6 +343,10 @@ app.put('/api/ads/:id', h(async (req, res) => {
   res.json({ ok: true })
 }))
 
+// Grok Bot connection: make a new token (shown ONCE — the old one stops working), and test the wake webhook.
+app.post('/api/settings/bot/token', h(async (req, res) => res.json({ token: await newBotToken() })))
+app.post('/api/settings/bot/test-wake', h(async (req, res) => res.json(await testWake())))
+
 // WhatsApp
 app.get('/api/wa', (req, res) => res.json({ status: wa.status, qr: wa.qr, phone: wa.phone, error: wa.error }))
 app.post('/api/wa/connect', h(async (req, res) => { await startWhatsApp(); res.json({ ok: true }) }))
@@ -360,7 +379,10 @@ await migrate()
 if (process.env.SEED_DEMO !== '0') await seedDemo()
 setInboundHandler(async (m) => {
   const r = await recordInbound(m)
-  if (r && !r.fromMe) await onLeadMessage(r.leadId)
+  if (r && !r.fromMe) {
+    wakeBot(r.leadId) // tell your Grok Bot (if connected in Settings); never blocks
+    await onLeadMessage(r.leadId)
+  }
 })
 if (await hasSavedLogin()) startWhatsApp().catch((e) => console.error('[whatsapp]', e.message))
 const timers = [

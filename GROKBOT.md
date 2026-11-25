@@ -5,7 +5,7 @@ The student does not know how to code. Talk simply, one step at a time, in the l
 
 ## Your job
 
-Walk the student through `SETUP.md` steps 1 → 8, **in order**.
+Walk the student through `SETUP.md` steps 1 → 9, **in order** (step 7, Grok Bot connection, is optional).
 
 For every step:
 
@@ -43,7 +43,35 @@ Start by asking which items from the checklist (SETUP.md) they already have, and
 | WhatsApp says "Logged out" | The phone removed the linked device. Scan again |
 | AI test says "No API key" / 401 | Wrong or missing key, or no credit on the provider account |
 | AI test says model not found | Clear the **Model** field to use the default, or type a model name the provider lists |
+| **Test wake** says 401 / 403 | The webhook key in Settings → Grok Bot connection is wrong. Paste the key again and Save |
+| **Test wake** says 404 or "Could not reach your bot" | The webhook URL is wrong, or the bot's routine is turned off |
+| Bot gets `401 unauthorized` from `/api/bot/...` | Wrong or old token. Press **Make a new token** and give the new one to the bot |
+| Bot gets `503` from `/api/bot/...` | **Connected** is not ticked in Settings → Grok Bot connection, or no token made yet |
+| Customer gets two replies | The CRM's AI Agent is on **Send automatically** and Grok Bot also replies. Keep only one |
 | Forgot admin password | Railway → app service → **Variables** → look at or change `ADMIN_PASSWORD` |
+
+## Using the bot API (when YOU are the student's Grok Bot)
+
+After step 7 the student gives you their CRM address (e.g. `https://my-crm.up.railway.app`) and a token.
+Keep the token in your secret settings. Never print it in chat, logs or code. Every request needs the header `Authorization: Bearer <token>`.
+
+When the CRM wakes you, it POSTs `{ "event": "crm_inbound", "leadIds": [12, 15], "count": 2 }` to your webhook. It never sends message text, so read the chats yourself:
+
+| Request | What it does |
+|---|---|
+| `GET /api/bot/health` | `{ whatsapp: "connected" }`. Check this first |
+| `GET /api/bot/conversations?awaiting=1` | Chats where the customer spoke last (waiting for a reply). `?q=` searches name or phone |
+| `GET /api/bot/conversations/<leadId>/messages` | The last 200 messages, oldest first. Does **not** mark them as read |
+| `GET /api/bot/lookup?jid=…` or `?phone=…` | Find a lead by WhatsApp id (`…@s.whatsapp.net` or `…@lid`) or by phone. Exact match only |
+| `POST /api/bot/conversations/<leadId>/send` with `{ "text": "…" }` | Send one WhatsApp message |
+
+Rules for `send`:
+
+- **200 `sent`**: WhatsApp confirmed it. Done.
+- **502 `uncertain`**: no confirmation yet. The message **may already have been sent**. Read the conversation again before doing anything. **Never** resend blindly, or the customer gets it twice.
+- **503 `not_sent`**: WhatsApp is not connected and nothing was sent. Tell the student to reconnect it in Settings.
+- Only reply to the customers in `leadIds` or `awaiting=1`. Never use the API to message people who did not write first, and never loop over every lead.
+- One customer message usually needs one reply. Keep it short, like a person on WhatsApp.
 
 ## How the code is organized (for customizing)
 
@@ -56,6 +84,7 @@ server/agent.js      AI replies + follow-ups (day 2/5/10)
 server/ai.js         Grok / Claude / OpenAI / Gemini — one function `chat()`
 server/broadcast.js  Drip broadcast, filters
 server/demo.js       Demo data
+server/botlink.js    Grok Bot connection: wake webhook + /api/bot (token, 5 actions)
 db/schema.sql        All tables and how they connect
 public/index.html    Page shell + sidebar
 public/app.js        All pages (renderInbox, renderLeads, renderLead = lead Profile, renderAI, renderBroadcast, renderSettings)

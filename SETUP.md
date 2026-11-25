@@ -96,14 +96,27 @@ Follow these steps in order. Your AI assistant (Grok Bot, Claude Code or Codex) 
 
 ✔ Check: a test click on your ad shows the ad name in the lead's profile.
 
-## Step 7 · Daily use · 日常使用
+## Step 7 · Connect your Grok Bot (optional) · 接上你的 Grok Bot（可选）
+
+Your Grok Bot runs on a computer that **goes to sleep**, so on its own it misses customer messages.
+CRM Lite runs 24 hours, so it **wakes the bot** when a customer writes, and lets the bot **read and reply through CRM Lite's WhatsApp**.
+Grok Bot 的电脑会休眠，自己会漏掉客户消息。CRM Lite 24 小时在线：客户一来讯就叫醒 Grok Bot，再让它通过 CRM 的 WhatsApp 读消息、回消息。
+
+1. In Grok Bot, create a routine with a **webhook trigger** (for example "reply to new CRM customers"). Copy its **webhook URL** and **key**.
+2. **Settings → Grok Bot connection**: paste the URL and the key → tick **Connected** → **Save** → **Test wake**.
+3. Press **Make token** and copy it (shown only once). Give the token and your CRM address to Grok Bot, e.g. *"Use the CRM Lite bot API in GROKBOT.md with this token."* Paste the token into Grok Bot's secret settings, not into the chat.
+4. If **AI Agent → Send automatically** is on, turn it off (or don't let Grok Bot reply) so customers don't get two answers.
+
+✔ Check: **Test wake** shows *Bot answered (200)*; then send a WhatsApp message from another phone — Grok Bot wakes up and its reply appears in **Inbox**.
+
+## Step 8 · Daily use · 日常使用
 
 - Reply in **Inbox**, or let the AI draft and you press Send.
 - Turn on **Follow-ups** (AI Agent → Settings) to nudge quiet leads on day 2, 5 and 10. (Follow-ups only run for real leads, not demo data.)
 - When you trust the AI, switch to **Send automatically** (it still stops if you replied yourself recently, and never sends at night).
 - Fill in **AI Agent → Knowledge base** with your FAQ: location, schedule, payment, refund policy.
 
-## Step 8 · Make it yours · 开始定制
+## Step 9 · Make it yours · 开始定制
 
 Ask your AI assistant, for example:
 

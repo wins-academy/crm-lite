@@ -50,6 +50,11 @@ export const DEFAULTS = {
   // Leads
   stages: ['New', 'Following Up', 'Potential', 'Won', 'Lost'],
   areas: ['Central', 'Northern', 'Southern', 'East Coast', 'East Malaysia'],
+  // Grok Bot connection (server/botlink.js) — off until you turn it on in Settings
+  bot_enabled: false,
+  bot_wake_url: '',             // your bot's webhook URL (https://...)
+  bot_wake_key: '',             // the webhook's secret key
+  bot_token_hash: '',           // fingerprint of the token your bot uses for /api/bot (the token itself is never stored)
   // Login
   session_secret: null,
 }

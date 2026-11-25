@@ -60,6 +60,31 @@ function setStatus(patch) {
   bus.emit('event', { type: 'wa', status: wa.status, phone: wa.phone })
 }
 
+// ---- Delivery receipts (ticks) for messages we sent ----
+// 1 = waiting, 2 = reached WhatsApp's server (one tick), 3 = delivered, 4 = read.
+// The receipt can arrive before sendMessage() even returns, so we remember it for 5 minutes.
+const ACK = { ERROR: 0, PENDING: 1, SERVER_ACK: 2, DELIVERY_ACK: 3, READ: 4, PLAYED: 5 }
+const acks = new Map() // waId -> { ack, at }
+function noteAck(waId, ack) {
+  if (!waId || ack == null || ack <= (acks.get(waId)?.ack ?? -1)) return
+  acks.set(waId, { ack, at: Date.now() })
+  if (acks.size > 2000) for (const [k, v] of acks) if (Date.now() - v.at > 5 * 60e3) acks.delete(k)
+  bus.emit('ack', { waId, ack })
+}
+// Wait until WhatsApp confirms a sent message reached its server (ack >= 2).
+// Returns the best ack seen (or null) when the time is up. Never resends anything.
+export function waitForAck(waId, ms = 8000) {
+  return new Promise((resolve) => {
+    const now = acks.get(waId)?.ack ?? null
+    if (now != null && now >= 2) return resolve(now)
+    const done = (v) => { clearTimeout(timer); bus.off('ack', on); resolve(v) }
+    const on = (e) => { if (e.waId === waId && e.ack >= 2) done(e.ack) }
+    const timer = setTimeout(() => done(acks.get(waId)?.ack ?? null), ms)
+    bus.on('ack', on)
+  })
+}
+export const _noteAckForTest = noteAck
+
 let retries = 0
 let stopping = false
 const ownIds = new Set() // ids of messages we are sending right now (skip their echo)
@@ -98,6 +123,15 @@ export async function startWhatsApp() {
       retries++
       setStatus({ status: 'connecting', qr: null })
       setTimeout(() => startWhatsApp().catch(console.error), Math.min(30000, 2000 * retries))
+    }
+  })
+
+  sock.ev.on('messages.update', (updates) => {
+    for (const u of updates) {
+      if (!u.key?.fromMe) continue
+      let st = u.update?.status
+      if (typeof st === 'string') st = ACK[st]
+      if (typeof st === 'number') noteAck(u.key.id, st)
     }
   })
 

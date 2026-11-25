@@ -8,6 +8,7 @@ A simple WhatsApp CRM for small businesses that get leads from **Facebook Click-
 | WhatsApp chats + which ad each lead came from | All leads, stage, value, filters | AI drafts replies and follows up on day 2/5/10 | Drip messages to leads who talked to you |
 
 - Works with **Grok, Claude, ChatGPT or Gemini** — pick one in Settings.
+- **Grok Bot connection** (optional): CRM Lite wakes your Grok Bot when a customer writes, and lets it read and reply through CRM Lite — even while the bot's computer sleeps.
 - Starts with **demo data** so you can see how everything connects before using real WhatsApp.
 - Plain Node.js + PostgreSQL + vanilla JavaScript — small enough for your AI assistant to read and customize.
 

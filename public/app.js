@@ -600,6 +600,15 @@ async function renderSettings() {
         <div class="field"><span>Model (leave empty for default)</span><input id="aiModel" value="${esc(s.ai_model)}"></div>
         <div class="row"><button class="btn primary" id="aiSave">Save</button><button class="btn" id="aiTest">Test connection</button><small id="aiTestRes" class="muted"></small></div>
       </div>
+      <div class="card" id="botBox">
+        <h2>Grok Bot connection <details class="help"><summary>?</summary><div>Let your own AI assistant (Grok Bot) work with this CRM. When a customer messages you, the CRM wakes your bot through its webhook (only the lead number is sent, never the message). Your bot then reads the chat and replies through this CRM with the token below. The bot can only read conversations and send text — it cannot delete, broadcast or change settings. If the CRM's own AI Agent is set to Auto, turn one of them off so customers don't get two replies.</div></details></h2>
+        <label class="row"><input type="checkbox" id="botOn" ${s.bot_enabled ? 'checked' : ''}> Connected</label>
+        <div class="field"><span>Bot webhook URL</span><input id="botUrl" placeholder="https://..." value="${esc(s.bot_wake_url)}"></div>
+        <div class="field"><span>Webhook key</span><input id="botKey" type="password" autocomplete="off" placeholder="${s.bot_wake_key ? `Saved (${esc(s.bot_wake_key)}). Paste a new key to replace.` : 'From your bot'}"></div>
+        <div class="field"><span>Token for your bot</span><div class="row" style="margin:0"><button class="btn" id="botTok">${s.bot_token_set ? 'Make a new token' : 'Make token'}</button><small class="muted">${s.bot_token_set ? 'A token is saved. A new one replaces it.' : 'No token yet.'}</small></div></div>
+        <div id="botTokOut" hidden></div>
+        <div class="row"><button class="btn primary" id="botSave">Save</button><button class="btn" id="botTest">Test wake</button><small id="botTestRes" class="muted"></small></div>
+      </div>
       <div class="card">
         <h2>Products / services <details class="help"><summary>?</summary><div>What you sell. A lead's value = total price of products they're interested in. The AI also uses this list when replying.</div></details></h2>
         <table class="t"><thead><tr><th>Name</th><th class="num">Price (RM)</th><th class="num">Leads</th><th></th></tr></thead><tbody>
@@ -649,6 +658,26 @@ async function renderSettings() {
     $('#aiTestRes').textContent = 'Testing…'
     try { const r = await api('/ai/test', { body: {} }); $('#aiTestRes').innerHTML = `<span style="color:var(--ok)">${icon('check',14)} ${esc(r.reply)}</span>` }
     catch (e) { $('#aiTestRes').innerHTML = `<span style="color:var(--bad)">${icon('x',14)} ${esc(e.message)}</span>` }
+  })
+
+  // Grok Bot connection
+  $('#botSave').onclick = run(async () => {
+    await api('/settings', { method: 'PUT', body: { bot_enabled: $('#botOn').checked, bot_wake_url: $('#botUrl').value.trim(), bot_wake_key: $('#botKey').value } })
+    toast('Saved'); renderSettings()
+  })
+  $('#botTok').onclick = run(async () => {
+    if (s.bot_token_set && !confirm('Make a new token? The old one stops working right away.')) return
+    const r = await api('/settings/bot/token', { body: {} })
+    const out = $('#botTokOut'); out.hidden = false
+    out.innerHTML = `<div class="field"><span>Copy this now — it is shown only once. Give it to your bot; never post it in a chat or on GitHub.</span><div class="row" style="margin:0"><input id="botTokVal" readonly value="${esc(r.token)}" style="flex:1;font-family:monospace"><button class="btn" id="botCopy">Copy</button></div></div>`
+    $('#botCopy').onclick = () => { navigator.clipboard?.writeText(r.token); toast('Copied') }
+    $('#botTok').textContent = 'Make a new token'; $('#botTok').nextElementSibling.textContent = 'New token made. The old one no longer works.'; s.bot_token_set = true
+  })
+  $('#botTest').onclick = run(async () => {
+    $('#botTestRes').textContent = 'Calling your bot…'
+    const r = await api('/settings/bot/test-wake', { body: {} })
+    $('#botTestRes').innerHTML = r.ok ? `<span style="color:var(--ok)">${icon('check', 14)} Bot answered (${r.status})</span>`
+      : `<span style="color:var(--bad)">${icon('x', 14)} ${r.status ? 'Bot answered ' + r.status + ' — check URL and key' : 'Could not reach your bot — check the URL (' + esc(r.error || 'no answer') + ')'}</span>`
   })
 
   // Products

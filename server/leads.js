@@ -53,7 +53,8 @@ export async function recordInbound({ jid, phone, name, text, fromMe, waId, at, 
 }
 
 // Send a message to a lead through WhatsApp and save it.
-// sentBy: human | ai | followup | broadcast
+// sentBy: human | ai | followup | broadcast | bot (your Grok Bot, through server/botlink.js)
+// Returns the WhatsApp message id (null for demo leads).
 export async function sendToLead(leadId, text, sentBy = 'human') {
   const lead = await one('SELECT * FROM leads WHERE id=$1', [leadId])
   if (!lead) throw new Error('Lead not found')
@@ -65,8 +66,10 @@ export async function sendToLead(leadId, text, sentBy = 'human') {
   }
   await q('INSERT INTO messages(lead_id, direction, body, sent_by, wa_id, is_demo) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT (wa_id) DO NOTHING',
     [leadId, 'out', text, sentBy, waId, lead.is_demo])
-  const human = sentBy === 'human' ? ', human_out_at=NOW()' : ''
+  // A person (or your own Grok Bot) replied: the CRM's AI Agent pauses for this lead.
+  const human = sentBy === 'human' || sentBy === 'bot' ? ', human_out_at=NOW()' : ''
   await q(`UPDATE leads SET last_message_at=NOW(), last_out_at=NOW(), unread=0 ${human},
            stage = CASE WHEN stage='New' THEN 'Following Up' ELSE stage END WHERE id=$1`, [leadId])
   bus.emit('event', { type: 'message', leadId })
+  return waId
 }
