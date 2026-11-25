@@ -66,7 +66,8 @@ function setStatus(patch) {
 const ACK = { ERROR: 0, PENDING: 1, SERVER_ACK: 2, DELIVERY_ACK: 3, READ: 4, PLAYED: 5 }
 const acks = new Map() // waId -> { ack, at }
 function noteAck(waId, ack) {
-  if (!waId || ack == null || ack <= (acks.get(waId)?.ack ?? -1)) return
+  if (!waId || ack == null) return
+  if (ack !== 0 && ack <= (acks.get(waId)?.ack ?? -1)) return // ticks only go up; 0 (error) always counts
   acks.set(waId, { ack, at: Date.now() })
   if (acks.size > 2000) for (const [k, v] of acks) if (Date.now() - v.at > 5 * 60e3) acks.delete(k)
   bus.emit('ack', { waId, ack })

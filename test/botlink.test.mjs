@@ -194,4 +194,6 @@ test('waitForAck: receipt arriving early or later is caught; none → best seen'
   W._noteAckForTest('STUCK', 1)
   assert.equal(await W.waitForAck('STUCK', 100), 1, 'only one tick pending → 1 (caller reports uncertain)')
   assert.equal(await W.waitForAck('NEVER', 100), null)
+  W._noteAckForTest('ERR', 1); W._noteAckForTest('ERR', 0)
+  assert.equal(await W.waitForAck('ERR', 100), 0, 'error after pending is kept (reported as failed)')
 })
