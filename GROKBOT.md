@@ -70,6 +70,10 @@ Rules for `send`:
 - **200 `sent`**: WhatsApp confirmed it. Done.
 - **502 `uncertain`**: no confirmation yet. The message **may already have been sent**. Read the conversation again before doing anything. **Never** resend blindly, or the customer gets it twice.
 - **503 `not_sent`**: WhatsApp is not connected and nothing was sent. Tell the student to reconnect it in Settings.
+- **502 `failed`**: WhatsApp reported an error. The message was not delivered.
+- **403 `rejected`**: this customer never wrote to the student. The CRM only lets you reply to people who wrote first.
+- **429 `rejected`**: too many messages in the last minute (10 in total, 3 per customer). Wait, then reply once.
+- `"demo": true` in the answer means a demo (fake) customer. Nothing was sent on WhatsApp.
 - Only reply to the customers in `leadIds` or `awaiting=1`. Never use the API to message people who did not write first, and never loop over every lead.
 - One customer message usually needs one reply. Keep it short, like a person on WhatsApp.
 

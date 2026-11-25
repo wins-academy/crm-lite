@@ -14,19 +14,19 @@ const { recordInbound } = await import('../server/leads.js')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 let base, server, token, lead, lidLead, demoLead
-let mode = 'ack2', sends = 0, connected = true
+let mode = 'ack2', sends = 0, connected = true, waSeq = 0
 const fake = {
   isConnected: () => connected,
   sendToLead: async (id, text, by) => {
     sends++
     if (mode === 'boom') throw new Error('socket closed')
     if (mode === 'offline') throw new Error('WhatsApp is not connected.')
-    const waId = 'BOT' + sends
+    const waId = 'BOT' + (++waSeq)
     await db.q("INSERT INTO messages(lead_id,direction,body,sent_by,wa_id) VALUES($1,'out',$2,$3,$4)", [id, text, by, waId])
     await db.q("UPDATE leads SET last_out_at=NOW(), unread=0, human_out_at=NOW() WHERE id=$1", [id])
     return waId
   },
-  waitForAck: async () => (mode === 'ack2' ? 2 : 1),
+  waitForAck: async () => (mode === 'ack2' ? 2 : mode === 'ack0' ? 0 : 1),
 }
 const call = async (path, { method = 'GET', tok = token, body } = {}) => {
   const headers = {}
@@ -115,6 +115,24 @@ test('send: one attempt, honest status', async () => {
   assert.equal((await call(`/api/bot/conversations/${lead}/send`, { method: 'POST', body: { text: '  ' } })).status, 400)
   assert.equal((await call(`/api/bot/conversations/${lead}/send`, { method: 'POST', body: { text: 'x'.repeat(4001) } })).status, 400)
   assert.equal((await call('/api/bot/conversations/999999/send', { method: 'POST', body: { text: 'hi' } })).status, 404)
+  mode = 'ack2'; sends = 0
+  r = await call(`/api/bot/conversations/${lead}/send`, { method: 'POST', body: { text: 'Hello (test)' } })
+  assert.deepEqual([r.status, sends], [429, 0], '3 per customer per minute, then 429 without sending')
+})
+
+test('send: never to someone who did not write first', async () => {
+  const cold = (await db.one("INSERT INTO leads(phone, jid, name) VALUES('+60100000999','60100000999@s.whatsapp.net','Imported') RETURNING id")).id
+  sends = 0
+  const r = await call(`/api/bot/conversations/${cold}/send`, { method: 'POST', body: { text: 'Promo (test)' } })
+  assert.deepEqual([r.status, r.json.status, sends], [403, 'rejected', 0])
+})
+
+test('send: WhatsApp error receipt → failed', async () => {
+  const other = (await recordInbound({ jid: '60100000777@s.whatsapp.net', phone: '+60100000777', name: 'Test C', text: 'Hi (test)', fromMe: false, waId: 'IN9', at: new Date() })).leadId
+  mode = 'ack0'
+  const r = await call(`/api/bot/conversations/${other}/send`, { method: 'POST', body: { text: 'Hello (test)' } })
+  assert.deepEqual([r.status, r.json.status], [502, 'failed'])
+  mode = 'ack2'
 })
 
 test('wake: one call per burst, only lead ids, retry on 500, off = nothing', async () => {
@@ -145,6 +163,12 @@ test('wake: one call per burst, only lead ids, retry on 500, off = nothing', asy
     posts = []; reply = 'throw'; B._resetWake(); B.wakeBot(lead)
     await sleep(150); reply = 200; await sleep(250)
     assert.equal(posts.at(-1).body.leadIds[0], lead, 'network error → retried')
+
+    posts = []; reply = 500; B._resetWake(); B.wakeBot(lead)
+    await sleep(900)
+    assert.equal(posts.length, 5, 'gives up after 5 tries')
+    await sleep(300)
+    assert.equal(posts.length, 5, 'no more calls after giving up')
 
     posts = []; reply = 401; B._resetWake(); B.wakeBot(lead)
     await sleep(400)

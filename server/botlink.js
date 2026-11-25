@@ -21,14 +21,15 @@ const sha = (x) => crypto.createHash('sha256').update(String(x)).digest()
 const QUIET_MS = Number(process.env.BOT_WAKE_QUIET_MS ?? 5000)
 const MIN_GAP_MS = Number(process.env.BOT_WAKE_MIN_GAP_MS ?? 30000) // at most one call every 30 s
 const MAX_WAITING = 200
-let waiting = new Set(), timer = null, lastCall = 0, calling = false
+const MAX_TRIES = 5 // give up on a wake after 5 failed calls (wrong URL / bot down) so the logs don't fill up
+let waiting = new Map(), timer = null, lastCall = 0, calling = false // leadId -> failed tries so far
 
 // Called for every NEW message from a customer (not your own, not groups).
 export function wakeBot(leadId) {
   try {
     if (!leadId) return
     if (!waiting.has(leadId) && waiting.size >= MAX_WAITING) return
-    waiting.add(leadId)
+    if (!waiting.has(leadId)) waiting.set(leadId, 0)
     schedule()
   } catch {} // must never break receiving messages
 }
@@ -45,6 +46,7 @@ async function post(url, key, body) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
     body: JSON.stringify(body),
+    redirect: 'manual', // a redirect counts as a failure (don't follow it somewhere else)
     signal: AbortSignal.timeout(10000),
   })
 }
@@ -53,12 +55,12 @@ async function callWebhook() {
   timer = null
   if (calling || !waiting.size) return
   calling = true
-  const batch = waiting; waiting = new Set(); lastCall = Date.now()
+  const batch = waiting; waiting = new Map(); lastCall = Date.now()
   let retry = false
   try {
     const s = await getSettings(['bot_enabled', 'bot_wake_url', 'bot_wake_key'])
     if (!s.bot_enabled || !s.bot_wake_url || !s.bot_wake_key) return // off: drop silently
-    const leadIds = [...batch]
+    const leadIds = [...batch.keys()]
     const r = await post(s.bot_wake_url, s.bot_wake_key, { event: 'crm_inbound', leadIds, count: leadIds.length, at: new Date().toISOString() })
     if (r.status >= 500 || r.status === 429) { retry = true; console.log(`[botlink] wake ${r.status}, will retry`) }
     else if (r.status >= 400) console.error(`[botlink] wake refused (${r.status}). Check the webhook URL and key in Settings → Grok Bot connection.`)
@@ -67,7 +69,14 @@ async function callWebhook() {
     retry = true
     console.error('[botlink] wake failed:', e.message)
   } finally {
-    if (retry) for (const id of batch) if (waiting.size < MAX_WAITING) waiting.add(id)
+    if (retry) {
+      let dropped = 0
+      for (const [id, n] of batch) {
+        if (n + 1 >= MAX_TRIES) { dropped++; continue }
+        if (!waiting.has(id) && waiting.size < MAX_WAITING) waiting.set(id, n + 1)
+      }
+      if (dropped) console.error(`[botlink] gave up waking the bot for ${dropped} conversation(s) after ${MAX_TRIES} tries. Check Settings → Grok Bot connection.`)
+    }
     calling = false
     if (waiting.size) schedule()
   }
@@ -84,7 +93,7 @@ export async function testWake() {
 }
 
 // Only for automated tests.
-export function _resetWake() { clearTimeout(timer); waiting = new Set(); timer = null; lastCall = 0; calling = false }
+export function _resetWake() { clearTimeout(timer); waiting = new Map(); timer = null; lastCall = 0; calling = false }
 
 // ---------------- Token (generated in Settings, shown once) ----------------
 // We only store a fingerprint (sha256) of the token, so nobody can read it back from the database.
@@ -102,6 +111,9 @@ export function mountBotApi(app, deps = {}) {
   const ackOf = deps.waitForAck || waitForAck
   const isConnected = deps.isConnected || (() => wa.status === 'connected')
   const bad = new Map() // ip -> { n, at } : slow down token guessing
+  // Sending limits, so a confused bot (or a leaked token) can't spam: per minute, overall and per customer.
+  const LIMIT_ALL = Number(process.env.BOT_SEND_PER_MIN ?? 10), LIMIT_LEAD = 3
+  let sent = [] // { leadId, at } in the last minute
 
   app.use('/api/bot', (req, res, next) => {
     (async () => {
@@ -116,6 +128,7 @@ export function mountBotApi(app, deps = {}) {
       const got = sha(token), want = Buffer.from(s.bot_token_hash, 'hex')
       if (token.length < 32 || want.length !== got.length || !crypto.timingSafeEqual(got, want)) {
         b.n++; bad.set(ip, b)
+        if (bad.size > 1000) for (const [k, v] of bad) if (Date.now() - v.at > 15 * 60e3) bad.delete(k)
         return res.status(401).json({ ok: false, error: 'unauthorized' })
       }
       bad.delete(ip)
@@ -124,7 +137,7 @@ export function mountBotApi(app, deps = {}) {
   })
 
   const h = (fn) => (req, res) => fn(req, res).catch((e) => res.status(500).json({ ok: false, error: e.message }))
-  const leadById = (id) => (Number.isSafeInteger(Number(id)) ? one('SELECT id, name, phone, jid, stage, unread, last_in_at, last_out_at, ad_title FROM leads WHERE id=$1', [Number(id)]) : null)
+  const leadById = (id) => (Number.isSafeInteger(Number(id)) ? one('SELECT id, name, phone, jid, stage, unread, last_in_at, last_out_at, ad_title, is_demo FROM leads WHERE id=$1', [Number(id)]) : null)
 
   // Is WhatsApp connected?
   app.get('/api/bot/health', h(async (req, res) => {
@@ -171,11 +184,18 @@ export function mountBotApi(app, deps = {}) {
     const text = String(req.body?.text || '').trim()
     if (!text) return res.status(400).json({ ok: false, status: 'rejected', error: 'text required' })
     if (text.length > 4000) return res.status(400).json({ ok: false, status: 'rejected', error: 'text too long (max 4000)' })
-    const isDemo = !!(await one('SELECT is_demo FROM leads WHERE id=$1', [lead.id]))?.is_demo
+    // Only people who wrote to you first (WhatsApp bans numbers that message strangers).
+    if (!lead.last_in_at) return res.status(403).json({ ok: false, status: 'rejected', error: 'this customer has not written to you' })
+    const isDemo = !!lead.is_demo
     if (!isDemo && !isConnected()) {
       console.log('[botlink] send', lead.id, 'not_sent')
       return res.status(503).json({ ok: false, status: 'not_sent', error: 'WhatsApp is not connected' })
     }
+    const now = Date.now(); sent = sent.filter((x) => now - x.at < 60e3)
+    if (sent.length >= LIMIT_ALL || sent.filter((x) => x.leadId === lead.id).length >= LIMIT_LEAD) {
+      return res.status(429).json({ ok: false, status: 'rejected', error: 'too many messages in the last minute — slow down' })
+    }
+    sent.push({ leadId: lead.id, at: now })
     let waId = null
     try {
       waId = await send(lead.id, text, 'bot')
@@ -188,9 +208,9 @@ export function mountBotApi(app, deps = {}) {
     await one("UPDATE ai_drafts SET status='ignored', decided_at=NOW() WHERE lead_id=$1 AND status='pending' RETURNING 1", [lead.id])
     if (isDemo) { console.log('[botlink] send', lead.id, 'demo'); return res.json({ ok: true, status: 'sent', demo: true }) }
     const ack = waId ? await ackOf(waId) : null
-    const status = ack != null && ack >= 2 ? 'sent' : 'uncertain'
+    const status = ack != null && ack >= 2 ? 'sent' : ack === 0 ? 'failed' : 'uncertain' // 0 = WhatsApp reported an error
     console.log('[botlink] send', lead.id, waId || '-', status) // audit trail in Railway logs
     if (status === 'sent') return res.json({ ok: true, status, waId, ack })
-    res.status(502).json({ ok: false, status, waId, ack, note: 'No confirmation from WhatsApp yet. Check the chat before sending again.' })
+    res.status(502).json({ ok: false, status, waId, ack, note: status === 'failed' ? 'WhatsApp reported an error: not delivered.' : 'No confirmation from WhatsApp yet. Check the chat before sending again.' })
   }))
 }
