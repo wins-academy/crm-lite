@@ -29,11 +29,12 @@ const sha = (x) => crypto.createHash('sha256').update(String(x)).digest()
 //   BOT_WAKE_SWEEP_AGE_MIN (2) / BOT_WAKE_SWEEP_LOOKBACK_H (6) / BOT_WAKE_SWEEP_MAX (30)
 // "Not now" messages ("ok", "thanks", emoji, sticker, photo without words, auto-replies, old backlog) are not lost:
 // if the customer is still waiting, the 10-minute sweep wakes the bot once for all of them.
+// If the sweep is off (BOT_WAKE_SWEEP_MIN=0), nothing is put off: every message wakes the bot as before (the "never" list still applies).
 const env = process.env
 const num = (v, d) => (v === undefined || v === '' || !Number.isFinite(Number(v)) ? d : Math.max(0, Number(v))) // never negative
 const QUIET_MS = num(env.BOT_WAKE_QUIET_MS, 5000)
 const MIN_GAP_MS = num(env.BOT_WAKE_MIN_GAP_MS, 30000) // at most one call every 30 s
-const DISABLED = env.BOT_WAKE_DISABLED === '1' || env.BOT_WAKE_DISABLED === 'true'
+const DISABLED = ['1', 'true', 'yes', 'on'].includes(String(env.BOT_WAKE_DISABLED || '').trim().toLowerCase())
 const MAX_PER_HOUR = num(env.BOT_WAKE_MAX_PER_HOUR, 20)
 const BACKLOG_MS = num(env.BOT_WAKE_BACKLOG_MIN, 10) * 60e3
 const HUMAN_QUIET_MS = num(env.BOT_WAKE_HUMAN_QUIET_MIN, 15) * 60e3
@@ -84,6 +85,7 @@ export async function wakeGate(leadId, { text, at } = {}) {
     const lead = await one('SELECT id, phone, stage, is_demo FROM leads WHERE id=$1', [leadId])
     const s = await skipReason(lead)
     if (s) return 'skip:' + s
+    if (!SWEEP_MS) return '' // no sweep = nobody would pick a put-off message up → wake now
     const n = text === undefined ? '' : isNoise(text)
     if (n) return 'defer:' + n
     if (BACKLOG_MS && at && now() - new Date(at).getTime() > BACKLOG_MS) return 'defer:backlog'
@@ -218,6 +220,7 @@ export async function sweepOnce() {
   finally { sweeping = false }
 }
 export function startWakeSweep() {
+  if (!SWEEP_MS) console.log('[botlink] sweep is off (BOT_WAKE_SWEEP_MIN=0): "ok"/emoji/backlog/your recent reply no longer put off a wake')
   if (DISABLED || !SWEEP_MS || sweepTimer) return null
   sweepTimer = setInterval(() => { sweepOnce().catch(() => {}) }, SWEEP_MS)
   sweepTimer.unref?.()
@@ -230,7 +233,7 @@ export async function testWake() {
   if (!s.bot_wake_url || !s.bot_wake_key) throw new Error('Save the webhook URL and key first.')
   try {
     const r = await post(s.bot_wake_url, s.bot_wake_key, { event: 'crm_test', leadIds: [], count: 0, at: new Date().toISOString() })
-    return { status: r.status, ok: r.status < 300 }
+    return { status: r.status, ok: r.status >= 200 && r.status < 300 } // a redirect is not OK
   } catch (e) { return { status: 0, ok: false, error: e.message } }
 }
 

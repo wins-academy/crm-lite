@@ -174,6 +174,7 @@ test('wake: one call per burst, only lead ids, retry on 500, off = nothing', asy
     assert.equal(posts.length, 5, 'gives up after 5 tries')
     await sleep(300)
     assert.equal(posts.length, 5, 'no more calls after giving up')
+    assert.equal((await db.one("SELECT COUNT(*)::int AS n FROM bot_wake_log WHERE result='gave_up'")).n, 1, 'giving up is logged')
 
     posts = []; reply = 401; B._resetWake(); B.wakeBot(lead)
     await sleep(400)
@@ -317,15 +318,35 @@ test('sweep: one call for customers still waiting; skips handled / fresh / repli
     r = await B.sweepOnce()
     assert.equal(r.ran, false, 'turned off in Settings → no sweep')
     await db.setSetting('bot_enabled', true)
+    await db.q("INSERT INTO bot_wake_log(source, lead_ids, result) SELECT 'live', '{}', 'ok' FROM generate_series(1, 50)")
+    const before = h.posts.length
+    r = await B.sweepOnce()
+    assert.deepEqual([r.result, h.posts.length], ['cap', before], 'sweep obeys the hourly cap')
   } finally { h.restore(); B._resetWake() }
 })
 
-test('kill switch BOT_WAKE_DISABLED=1 (separate process): no wake, no sweep, no call', async () => {
+test('sweep off / bad numbers (separate process): nothing is put off, "never" list still applies, no 1-ms loop', async () => {
+  const { spawnSync } = await import('node:child_process')
+  const { fileURLToPath } = await import('node:url')
+  for (const v of ['0', '-1']) {
+    const code = `let n=0;const rf=globalThis.fetch;globalThis.fetch=async(u,i)=>{if(!String(u).startsWith('https://bot.example.test'))return rf(u,i);n++;return{status:200}};
+const B=await import('./server/botlink.js');const db=await import('./server/db.js');const {recordInbound}=await import('./server/leads.js');
+await db.q('DELETE FROM bot_wake_log');await db.setSetting('bot_enabled',true);await db.setSetting('bot_wake_url','https://bot.example.test/hook');await db.setSetting('bot_wake_key','k');
+const id=(await recordInbound({jid:'60100000921@s.whatsapp.net',phone:'+60100000921',name:'T',text:'ok',fromMe:false,waId:'OFF${v}',at:new Date()})).leadId;
+const sk=(await recordInbound({jid:'60100000922@s.whatsapp.net',phone:'+60100000922',name:'T',text:'Hi',fromMe:false,waId:'OFFS${v}',at:new Date()})).leadId;
+const t=B.startWakeSweep();const a=await B.wakeBot(id,{text:'ok',at:new Date()});const b=await B.wakeBot(sk,{text:'Hi (test)',at:new Date()});
+await new Promise(r=>setTimeout(r,200));B._resetWake();await db.pool.end();console.log(JSON.stringify([t,a,b,n]))`
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { cwd: fileURLToPath(new URL('..', import.meta.url)), env: { ...process.env, BOT_WAKE_SWEEP_MIN: v, BOT_WAKE_QUIET_MS: '20', BOT_WAKE_SKIP_PHONES: '60100000922' }, encoding: 'utf8' })
+    assert.equal((r.stdout || '').trim().split('\n').at(-1), JSON.stringify([null, true, false, 1]), `SWEEP_MIN=${v}: ` + r.stderr)
+  }
+})
+
+test('kill switch BOT_WAKE_DISABLED=TRUE (any of 1/true/yes/on, separate process): no wake, no sweep, no call', async () => {
   const { spawnSync } = await import('node:child_process')
   const { fileURLToPath } = await import('node:url')
   const code = `let n=0;globalThis.fetch=async()=>{n++;return{status:200}};const B=await import('./server/botlink.js');const db=await import('./server/db.js');
 const a=await B.wakeBot(1,{text:'Hi'}),b=B.startWakeSweep(),c=await B.sweepOnce();await new Promise(r=>setTimeout(r,200));await db.pool.end();console.log(JSON.stringify([a,b,c.ran,n]))`
-  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { cwd: fileURLToPath(new URL('..', import.meta.url)), env: { ...process.env, BOT_WAKE_DISABLED: '1' }, encoding: 'utf8' })
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { cwd: fileURLToPath(new URL('..', import.meta.url)), env: { ...process.env, BOT_WAKE_DISABLED: 'TRUE' }, encoding: 'utf8' })
   assert.equal((r.stdout || '').trim().split('\n').at(-1), JSON.stringify([false, null, false, 0]), r.stderr)
 })
 
