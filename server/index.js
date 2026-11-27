@@ -12,7 +12,7 @@ import { onLeadMessage, writeMessage, followupTick } from './agent.js'
 import { PROVIDERS, chat } from './ai.js'
 import { matchLeads, createBroadcast, broadcastTick } from './broadcast.js'
 import { seedDemo, clearDemo, hasDemo } from './demo.js'
-import { mountBotApi, wakeBot, testWake, newBotToken } from './botlink.js'
+import { mountBotApi, wakeBot, testWake, newBotToken, startWakeSweep } from './botlink.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const app = express()
@@ -380,7 +380,7 @@ if (process.env.SEED_DEMO !== '0') await seedDemo()
 setInboundHandler(async (m) => {
   const r = await recordInbound(m)
   if (r && !r.fromMe) {
-    wakeBot(r.leadId) // tell your Grok Bot (if connected in Settings); never blocks
+    wakeBot(r.leadId, { text: m.text, at: m.at }) // tell your Grok Bot (if connected in Settings); never blocks. Text is only checked here, never sent
     await onLeadMessage(r.leadId)
   }
 })
@@ -388,7 +388,8 @@ if (await hasSavedLogin()) startWhatsApp().catch((e) => console.error('[whatsapp
 const timers = [
   setInterval(() => broadcastTick().catch((e) => console.error('[broadcast]', e.message)), 5000),
   setInterval(() => followupTick().catch((e) => console.error('[followup]', e.message)), 10 * 60e3),
-]
+  startWakeSweep(), // every 10 min: one wake for customers still waiting (BOT_WAKE_DISABLED=1 / BOT_WAKE_SWEEP_MIN=0 = off)
+].filter(Boolean)
 const server = app.listen(PORT, () => console.log(`CRM Lite running on http://localhost:${PORT}`))
 
 // Railway stops the old copy when a new deploy starts. Disconnect cleanly so the

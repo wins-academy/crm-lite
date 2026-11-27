@@ -7,6 +7,10 @@ import express from 'express'
 if (!/test/i.test(process.env.DATABASE_URL || '')) { console.error('Set DATABASE_URL to a TEST database (name must contain "test").'); process.exit(1) }
 process.env.BOT_WAKE_QUIET_MS = '50'
 process.env.BOT_WAKE_MIN_GAP_MS = '0'
+process.env.BOT_WAKE_MAX_PER_HOUR = '50'
+process.env.BOT_WAKE_SKIP_PHONES = '60100000111,0100000112' // fake numbers
+process.env.BOT_WAKE_SKIP_STAGES = 'Won'                     // default is empty; set here to test it
+process.env.BOT_WAKE_SWEEP_MAX = '3'
 
 const db = await import('../server/db.js')
 const B = await import('../server/botlink.js')
@@ -147,6 +151,7 @@ test('wake: one call per burst, only lead ids, retry on 500, off = nothing', asy
   try {
     await db.setSetting('bot_wake_url', 'https://bot.example.test/hook')
     await db.setSetting('bot_wake_key', 'test-key')
+    await db.q('DELETE FROM bot_wake_log')
     B._resetWake()
     B.wakeBot(lead); B.wakeBot(lead); B.wakeBot(lidLead)
     assert.equal(posts.length, 0, 'waits for the customer to finish typing')
@@ -183,6 +188,145 @@ test('wake: one call per burst, only lead ids, retry on 500, off = nothing', asy
     const t = await B.testWake()
     assert.deepEqual([t.ok, posts[0].body.event], [true, 'crm_test'])
   } finally { globalThis.fetch = realFetch; B._resetWake() }
+})
+
+// ---------- Batch A+B (2026-11-27): cap, noise gate, skip list, 15-min rule, sweep, kill switch. Fake numbers only. ----------
+const hook = () => {
+  const st = { posts: [], reply: 200 }
+  const realFetch = globalThis.fetch
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).startsWith('https://bot.example.test')) return realFetch(url, init)
+    st.posts.push({ body: JSON.parse(init.body), redirect: init.redirect })
+    if (st.reply === 'throw') throw new Error('network down')
+    return { status: st.reply }
+  }
+  st.restore = () => { globalThis.fetch = realFetch }
+  return st
+}
+let pn = 300
+const newLead = async ({ phone, stage, minsAgo = 5, text = 'Hi (test)' } = {}) => {
+  const p = phone || '+60100000' + (++pn)
+  const id = (await recordInbound({ jid: p.slice(1) + '@s.whatsapp.net', phone: p, name: 'Test', text, fromMe: false, waId: 'W' + p + Math.random(), at: new Date(Date.now() - minsAgo * 60e3) })).leadId
+  if (stage) await db.q('UPDATE leads SET stage=$2 WHERE id=$1', [id, stage])
+  return id
+}
+const clean = async () => { B._resetWake(); await db.q('DELETE FROM bot_wake_log'); await db.q("DELETE FROM settings WHERE key='bot_wake_sweep_since'") }
+
+test('wake gate: noise / backlog / you replied in 15 min → not now; real messages → wake', async () => {
+  const h = hook()
+  try {
+    await clean()
+    for (const text of ['ok', 'OK!!', 'Thanks 🙏', 'tq', '谢谢!', '好的', '👍', '😀😀', '[sticker]', '[photo]', '[video]', 'Auto-reply: I am currently away (test)', '[自动回复] (test)']) {
+      const id = await newLead({ minsAgo: 0 })
+      assert.equal(await B.wakeBot(id, { text, at: new Date() }), false, `noise "${text}"`)
+    }
+    for (const text of ['How much is it?', 'ok, what time?', '1', '[voice message]', '[document]', 'thanks, but can I change the date?']) {
+      const id = await newLead({ minsAgo: 0 })
+      assert.equal(await B.wakeBot(id, { text, at: new Date() }), true, `real "${text}"`)
+      B._resetWake()
+    }
+    assert.equal(B.isNoise('1'), '', 'a digit is not an emoji')
+    const old = await newLead({ minsAgo: 11 })
+    assert.equal(await B.wakeBot(old, { text: 'Hi (test)', at: new Date(Date.now() - 11 * 60e3) }), false, 'backlog 11 min old → not now')
+    const nine = await newLead({ minsAgo: 9 })
+    assert.equal(await B.wakeBot(nine, { text: 'Hi (test)', at: new Date(Date.now() - 9 * 60e3) }), true, '9 min old → wake')
+    B._resetWake()
+    const typed = await newLead({ minsAgo: 0 })
+    await db.q("INSERT INTO messages(lead_id,direction,body,sent_by,created_at) VALUES($1,'out','(test)','human',NOW() - interval '5 minutes')", [typed])
+    assert.equal(await B.wakeBot(typed, { text: 'And the price? (test)', at: new Date() }), false, 'you typed 5 min ago → not now')
+    const botSent = await newLead({ minsAgo: 0 })
+    await db.q("INSERT INTO messages(lead_id,direction,body,sent_by,created_at) VALUES($1,'out','(test)','bot',NOW() - interval '5 minutes')", [botSent])
+    await db.q('UPDATE leads SET human_out_at=NOW() WHERE id=$1', [botSent])
+    assert.equal(await B.wakeBot(botSent, { text: 'And the price? (test)', at: new Date() }), true, 'the bot replied 5 min ago → still wake (bot is not a person)')
+    B._resetWake()
+    const typedOld = await newLead({ minsAgo: 0 })
+    await db.q("INSERT INTO messages(lead_id,direction,body,sent_by,created_at) VALUES($1,'out','(test)','human',NOW() - interval '16 minutes')", [typedOld])
+    assert.equal(await B.wakeBot(typedOld, { text: 'Hello? (test)', at: new Date() }), true, 'you typed 16 min ago → wake')
+    B._resetWake()
+    assert.equal(await B.wakeBot(await newLead({ phone: '+60100000111' }), { text: 'Hi (test)', at: new Date() }), false, 'skip list (fake number)')
+    assert.equal(await B.wakeBot(await newLead({ phone: '+60100000112' }), { text: 'Hi (test)', at: new Date() }), false, 'skip list written with leading 0')
+    assert.equal(await B.wakeBot(await newLead({ stage: 'Won' }), { text: 'Hi (test)', at: new Date() }), false, 'BOT_WAKE_SKIP_STAGES=Won (test setting)')
+    assert.equal(await B.wakeBot(demoLead, { text: 'Hi (demo)', at: new Date() }), false, 'demo lead never wakes')
+    const burst = await newLead({ minsAgo: 0 })
+    await B.wakeBot(burst, { text: 'ok', at: new Date() }); await B.wakeBot(burst, { text: 'what time? (test)', at: new Date() })
+    await sleep(200)
+    assert.equal(h.posts.length, 1, '"ok" then a real question in the same burst → one call')
+    assert.equal(h.posts[0].redirect, 'manual')
+  } finally { h.restore(); B._resetWake() }
+})
+
+test('wake: redirect not followed or retried, 429 retried, hourly cap, log has no text or phone', async () => {
+  const h = hook()
+  try {
+    await clean(); h.reply = 301
+    await B.wakeBot(await newLead({ minsAgo: 0 })); await sleep(300)
+    assert.equal(h.posts.length, 1, '3xx = refused, not followed, not retried (used to count as success)')
+    assert.equal((await db.one("SELECT result FROM bot_wake_log ORDER BY id DESC LIMIT 1")).result, 'refused_301')
+    await clean(); h.posts = []; h.reply = 429
+    await B.wakeBot(await newLead({ minsAgo: 0 })); await sleep(80); h.reply = 200; await sleep(250)
+    assert.deepEqual((await db.all('SELECT result FROM bot_wake_log ORDER BY id')).map((r) => r.result), ['retry_429', 'ok'])
+    const logText = JSON.stringify(await db.all('SELECT * FROM bot_wake_log'))
+    assert.ok(!logText.includes('60100000') && !logText.includes('test)'), 'log: ids and results only')
+    await clean(); h.posts = []
+    await db.q("INSERT INTO bot_wake_log(source, lead_ids, result, at) SELECT 'live', '{}', 'ok', NOW() - interval '10 minutes' FROM generate_series(1, 50)")
+    await B.wakeBot(await newLead({ minsAgo: 0 })); await sleep(200)
+    assert.equal(h.posts.length, 0, '50 calls in the last hour (cap 50) → no call, even after a restart (counted in the database)')
+    await db.q("UPDATE bot_wake_log SET at = at - interval '1 hour' WHERE result <> 'skipped_cap'")
+    await B.wakeBot(await newLead({ minsAgo: 0 })); await sleep(200)
+    assert.equal(h.posts.length, 1, 'an hour later → calls again')
+  } finally { h.restore(); B._resetWake() }
+})
+
+test('sweep: one call for customers still waiting; skips handled / fresh / replied / skip list / demo; first start skips old backlog', async () => {
+  const h = hook()
+  try {
+    await clean()
+    await db.q("UPDATE leads SET last_out_at = NOW(), bot_woken_at = NOW()") // everything from earlier tests is answered
+    const first = await B.sweepOnce()
+    assert.deepEqual([first.count, h.posts.length], [0, 0])
+    const since = new Date(await db.getSetting('bot_wake_sweep_since')).getTime()
+    assert.ok(Math.abs(since - (Date.now() - 15 * 60e3)) < 5000, 'first start: since = now − 15 min')
+    const old = await newLead({ minsAgo: 30 })            // before "since" → not woken
+    const a = await newLead({ minsAgo: 5 })               // waiting → woken
+    await newLead({ minsAgo: 1 })                         // too fresh (< 2 min)
+    await newLead({ minsAgo: 5, phone: '+60100000111' })  // skip list
+    await newLead({ minsAgo: 5, stage: 'Won' })           // skipped stage
+    const replied = await newLead({ minsAgo: 5 }); await db.q('UPDATE leads SET last_out_at=NOW() WHERE id=$1', [replied])
+    const typed = await newLead({ minsAgo: 5 })
+    await db.q("INSERT INTO messages(lead_id,direction,body,sent_by,created_at) VALUES($1,'out','(test)','human',NOW() - interval '6 minutes')", [typed])
+    let r = await B.sweepOnce()
+    assert.deepEqual([r.count, h.posts.length, h.posts[0]?.body.leadIds, h.posts[0]?.body.reason], [1, 1, [a], 'sweep'])
+    assert.ok(!h.posts[0].body.leadIds.includes(old))
+    r = await B.sweepOnce()
+    assert.equal(r.count, 0, 'woken once → not again for the same message')
+    await recordInbound({ jid: null, phone: (await db.one('SELECT phone FROM leads WHERE id=$1', [a])).phone, name: '', text: 'Hello? (test)', fromMe: false, waId: 'SW2', at: new Date(Date.now() - 3 * 60e3) })
+    r = await B.sweepOnce()
+    assert.deepEqual([r.count, h.posts.at(-1).body.leadIds], [1, [a]], 'new message → woken again')
+    await db.q("UPDATE leads SET last_out_at = NOW(), bot_woken_at = NOW()")
+    for (let i = 0; i < 5; i++) await newLead({ minsAgo: 6 + i })
+    r = await B.sweepOnce()
+    assert.equal(r.count, 3, 'at most BOT_WAKE_SWEEP_MAX=3 in one call')
+    h.reply = 500
+    r = await B.sweepOnce(); await sleep(150)
+    assert.deepEqual([r.result, h.posts.length], ['retry', 4], 'sweep failure → not retried right away (next sweep is the retry)')
+    h.reply = 200
+    r = await B.sweepOnce()
+    assert.equal(r.count, 2)
+    await db.setSetting('bot_enabled', false)
+    await newLead({ minsAgo: 5 })
+    r = await B.sweepOnce()
+    assert.equal(r.ran, false, 'turned off in Settings → no sweep')
+    await db.setSetting('bot_enabled', true)
+  } finally { h.restore(); B._resetWake() }
+})
+
+test('kill switch BOT_WAKE_DISABLED=1 (separate process): no wake, no sweep, no call', async () => {
+  const { spawnSync } = await import('node:child_process')
+  const { fileURLToPath } = await import('node:url')
+  const code = `let n=0;globalThis.fetch=async()=>{n++;return{status:200}};const B=await import('./server/botlink.js');const db=await import('./server/db.js');
+const a=await B.wakeBot(1,{text:'Hi'}),b=B.startWakeSweep(),c=await B.sweepOnce();await new Promise(r=>setTimeout(r,200));await db.pool.end();console.log(JSON.stringify([a,b,c.ran,n]))`
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { cwd: fileURLToPath(new URL('..', import.meta.url)), env: { ...process.env, BOT_WAKE_DISABLED: '1' }, encoding: 'utf8' })
+  assert.equal((r.stdout || '').trim().split('\n').at(-1), JSON.stringify([false, null, false, 0]), r.stderr)
 })
 
 test('waitForAck: receipt arriving early or later is caught; none → best seen', async () => {

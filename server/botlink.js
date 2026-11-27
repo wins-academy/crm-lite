@@ -10,7 +10,7 @@
 //
 // Everything is OFF until you turn it on in Settings → Grok Bot connection.
 import crypto from 'node:crypto'
-import { one, all, getSettings, setSetting } from './db.js'
+import { q, one, all, getSetting, getSettings, setSetting } from './db.js'
 import { wa, waitForAck } from './whatsapp.js'
 import { sendToLead } from './leads.js'
 
@@ -18,20 +18,90 @@ const sha = (x) => crypto.createHash('sha256').update(String(x)).digest()
 
 // ---------------- 1. Wake the bot ----------------
 // Customers often send 3-4 messages in a row. Wait QUIET_MS after the last one, then call once.
-const QUIET_MS = Number(process.env.BOT_WAKE_QUIET_MS ?? 5000)
-const MIN_GAP_MS = Number(process.env.BOT_WAKE_MIN_GAP_MS ?? 30000) // at most one call every 30 s
+// Optional Railway variables (the defaults are safe; you don't need to set any):
+//   BOT_WAKE_DISABLED=1            emergency off: no wake calls at all (receiving messages still works)
+//   BOT_WAKE_MAX_PER_HOUR (20)     at most this many webhook calls per hour (counted in bot_wake_log, so a restart doesn't reset it)
+//   BOT_WAKE_SKIP_PHONES           comma list of numbers that never wake the bot (yourself, test phones…)
+//   BOT_WAKE_SKIP_STAGES (empty)   stages that never wake the bot, e.g. Won,Lost (Lost turns back to Following Up when they write)
+//   BOT_WAKE_BACKLOG_MIN (10)      a message already this old when it arrives (after a reconnect) → not now, the sweep decides
+//   BOT_WAKE_HUMAN_QUIET_MIN (15)  you typed a reply in the last 15 min → not now, the sweep decides (the bot's own replies don't count)
+//   BOT_WAKE_SWEEP_MIN (10)        every 10 min: ONE call for customers still waiting that were not woken (0 = off)
+//   BOT_WAKE_SWEEP_AGE_MIN (2) / BOT_WAKE_SWEEP_LOOKBACK_H (6) / BOT_WAKE_SWEEP_MAX (30)
+// "Not now" messages ("ok", "thanks", emoji, sticker, photo without words, auto-replies, old backlog) are not lost:
+// if the customer is still waiting, the 10-minute sweep wakes the bot once for all of them.
+const env = process.env
+const num = (v, d) => (v === undefined || v === '' || !Number.isFinite(Number(v)) ? d : Math.max(0, Number(v))) // never negative
+const QUIET_MS = num(env.BOT_WAKE_QUIET_MS, 5000)
+const MIN_GAP_MS = num(env.BOT_WAKE_MIN_GAP_MS, 30000) // at most one call every 30 s
+const DISABLED = env.BOT_WAKE_DISABLED === '1' || env.BOT_WAKE_DISABLED === 'true'
+const MAX_PER_HOUR = num(env.BOT_WAKE_MAX_PER_HOUR, 20)
+const BACKLOG_MS = num(env.BOT_WAKE_BACKLOG_MIN, 10) * 60e3
+const HUMAN_QUIET_MS = num(env.BOT_WAKE_HUMAN_QUIET_MIN, 15) * 60e3
+const SWEEP_MS = num(env.BOT_WAKE_SWEEP_MIN, 10) ? Math.max(1, num(env.BOT_WAKE_SWEEP_MIN, 10)) * 60e3 : 0 // 0 = off, otherwise at least 1 min
+const SWEEP_AGE_MS = num(env.BOT_WAKE_SWEEP_AGE_MIN, 2) * 60e3
+const SWEEP_LOOKBACK_MS = num(env.BOT_WAKE_SWEEP_LOOKBACK_H, 6) * 3600e3
+const SWEEP_MAX = Math.max(1, num(env.BOT_WAKE_SWEEP_MAX, 30))
+const digits = (s) => String(s || '').replace(/\D/g, '').replace(/^0/, '60')
+const SKIP_PHONES = new Set(String(env.BOT_WAKE_SKIP_PHONES || '').split(',').map(digits).filter((d) => d.length >= 6))
+const SKIP_STAGES = String(env.BOT_WAKE_SKIP_STAGES || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)
 const MAX_WAITING = 200
 const MAX_TRIES = 5 // give up on a wake after 5 failed calls (wrong URL / bot down) so the logs don't fill up
 let waiting = new Map(), timer = null, lastCall = 0, calling = false // leadId -> failed tries so far
+let sweepTimer = null, sweeping = false, callTimes = [], now = () => Date.now()
 
-// Called for every NEW message from a customer (not your own, not groups).
-export function wakeBot(leadId) {
+// Whole message is only one of these (case, punctuation, emoji ignored). Short on purpose: a real question never matches.
+const NOISE = new Set(['ok', 'okay', 'okey', 'okie', 'oki', 'okk', 'okok', 'k', 'kk', 'noted', 'noted thanks', 'noted tq', 'thanks', 'thank you', 'thankyou',
+  'thanks a lot', 'thank you very much', 'tq', 'ty', 'tqvm', 'thx', 'ok thanks', 'ok thank you', 'ok tq', 'ok noted', 'ok ty', 'alright', 'sure', 'got it',
+  'terima kasih', 'baik', 'ok baik', 'ok terima kasih', '谢谢', '谢谢你', '多谢', '感谢', '好', '好的', '好哦', '好滴', '收到', '嗯', '嗯嗯', '好的谢谢', '好谢谢', 'ok谢谢', '收到谢谢'])
+const EMOJI = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\u{1F1E6}-\u{1F1FF}\u200d\ufe0f\u20e3]/gu
+const AUTO_REPLY = /\bauto[- ]?reply\b|\bautomatic reply\b|\bout of (the )?office\b|\bi am currently away\b|\bi'm currently away\b|自动回复/i
+export function isNoise(text) {
+  const t = String(text || '').trim()
+  if (t === '[sticker]') return 'sticker'
+  if (t === '[photo]' || t === '[video]') return 'media_no_caption' // whatsapp.js placeholder = no caption
+  if (!t || t === '[voice message]' || t === '[document]') return ''
+  const noEmoji = t.replace(EMOJI, '').trim()
+  if (!noEmoji) return 'emoji'
+  const key = noEmoji.toLowerCase().replace(/[\p{P}\p{S}]+/gu, ' ').replace(/\s+/g, ' ').trim()
+  if (!key || NOISE.has(key) || NOISE.has(key.replace(/ /g, ''))) return 'thanks_ok'
+  if (AUTO_REPLY.test(t)) return 'auto_reply'
+  return ''
+}
+
+async function skipReason(lead) {
+  if (!lead || lead.is_demo) return 'demo'
+  if (SKIP_PHONES.size && SKIP_PHONES.has(digits(lead.phone))) return 'skip_phone'
+  if (SKIP_STAGES.includes(String(lead.stage || '').toLowerCase())) return 'stage'
+  return ''
+}
+async function humanRecent(leadId) {
+  if (!HUMAN_QUIET_MS) return false
+  return !!(await one("SELECT 1 FROM messages WHERE lead_id=$1 AND direction='out' AND sent_by='human' AND created_at > $2 LIMIT 1", [leadId, new Date(now() - HUMAN_QUIET_MS)]))
+}
+// '' = wake now; 'skip:…' = never (not even the sweep); 'defer:…' = not now (the sweep decides). Errors → '' (better one extra wake than a lost customer).
+export async function wakeGate(leadId, { text, at } = {}) {
   try {
-    if (!leadId) return
-    if (!waiting.has(leadId) && waiting.size >= MAX_WAITING) return
+    const lead = await one('SELECT id, phone, stage, is_demo FROM leads WHERE id=$1', [leadId])
+    const s = await skipReason(lead)
+    if (s) return 'skip:' + s
+    const n = text === undefined ? '' : isNoise(text)
+    if (n) return 'defer:' + n
+    if (BACKLOG_MS && at && now() - new Date(at).getTime() > BACKLOG_MS) return 'defer:backlog'
+    if (await humanRecent(leadId)) return 'defer:human'
+    return ''
+  } catch { return '' }
+}
+
+// Called for every NEW message from a customer (not your own, not groups). msg = { text, at } (only used here, never sent).
+export async function wakeBot(leadId, msg) {
+  try {
+    if (!leadId || DISABLED) return false
+    if (await wakeGate(leadId, msg)) return false
+    if (!waiting.has(leadId) && waiting.size >= MAX_WAITING) return false
     if (!waiting.has(leadId)) waiting.set(leadId, 0)
     schedule()
-  } catch {} // must never break receiving messages
+    return true
+  } catch { return false } // must never break receiving messages
 }
 
 function schedule() {
@@ -51,35 +121,107 @@ async function post(url, key, body) {
   })
 }
 
+// Wake log: only lead ids and the result, never phone numbers or message text.
+async function log(source, leadIds, result) {
+  try { await q('INSERT INTO bot_wake_log(source, lead_ids, result) VALUES($1,$2,$3)', [source, leadIds, result]) } catch (e) { console.error('[botlink] wake log failed:', e.message) }
+}
+async function callsLastHour() {
+  callTimes = callTimes.filter((x) => x > now() - 3600e3)
+  let n = 0
+  try { n = (await one("SELECT COUNT(*)::int AS n FROM bot_wake_log WHERE at > $1 AND result <> 'gave_up' AND result NOT LIKE 'skipped%'", [new Date(now() - 3600e3)]))?.n || 0 } catch {}
+  return Math.max(n, callTimes.length)
+}
+// One webhook call → 'ok' | 'retry' | 'refused' | 'cap' | 'off'
+async function callOnce(leadIds, source) {
+  const s = await getSettings(['bot_enabled', 'bot_wake_url', 'bot_wake_key'])
+  if (DISABLED || !s.bot_enabled || !s.bot_wake_url || !s.bot_wake_key) return 'off'
+  if (await callsLastHour() >= MAX_PER_HOUR) {
+    console.log(`[botlink] ${MAX_PER_HOUR} wake calls in the last hour — ${leadIds.length} conversation(s) left for the sweep`)
+    await log(source, leadIds, 'skipped_cap')
+    return 'cap'
+  }
+  // Remember last_in_at BEFORE the call: a message arriving during the call stays "not woken" for the next wake / sweep.
+  const snap = await all('SELECT id, last_in_at FROM leads WHERE id = ANY($1)', [leadIds])
+  callTimes.push(now())
+  let result = 'retry', status = 0
+  try {
+    const r = await post(s.bot_wake_url, s.bot_wake_key, { event: 'crm_inbound', leadIds, count: leadIds.length, reason: source, at: new Date().toISOString() })
+    status = r.status
+    result = status >= 200 && status < 300 ? 'ok' : (status >= 500 || status === 429) ? 'retry' : 'refused' // 3xx = refused (we never follow redirects)
+  } catch (e) { console.error('[botlink] wake failed:', e.message) }
+  await log(source, leadIds, result === 'ok' ? 'ok' : `${result}_${status}`)
+  if (result === 'ok') {
+    for (const x of snap) await q('UPDATE leads SET bot_woken_at = GREATEST(COALESCE(bot_woken_at, $2), $2) WHERE id=$1', [x.id, x.last_in_at]).catch(() => {})
+    console.log(`[botlink] woke the bot for ${leadIds.length} conversation(s) (${source})`)
+  } else if (result === 'refused') console.error(`[botlink] wake refused (${status}). Check the webhook URL and key in Settings → Grok Bot connection.`)
+  else console.log(`[botlink] wake ${status || 'network error'}, will retry (${source})`)
+  return result
+}
+
 async function callWebhook() {
   timer = null
   if (calling || !waiting.size) return
   calling = true
   const batch = waiting; waiting = new Map(); lastCall = Date.now()
-  let retry = false
   try {
-    const s = await getSettings(['bot_enabled', 'bot_wake_url', 'bot_wake_key'])
-    if (!s.bot_enabled || !s.bot_wake_url || !s.bot_wake_key) return // off: drop silently
-    const leadIds = [...batch.keys()]
-    const r = await post(s.bot_wake_url, s.bot_wake_key, { event: 'crm_inbound', leadIds, count: leadIds.length, at: new Date().toISOString() })
-    if (r.status >= 500 || r.status === 429) { retry = true; console.log(`[botlink] wake ${r.status}, will retry`) }
-    else if (r.status >= 400) console.error(`[botlink] wake refused (${r.status}). Check the webhook URL and key in Settings → Grok Bot connection.`)
-    else console.log(`[botlink] woke the bot for ${leadIds.length} conversation(s)`)
-  } catch (e) {
-    retry = true
-    console.error('[botlink] wake failed:', e.message)
-  } finally {
-    if (retry) {
-      let dropped = 0
+    const r = await callOnce([...batch.keys()], 'live')
+    if (r === 'retry') {
+      const dropped = []
       for (const [id, n] of batch) {
-        if (n + 1 >= MAX_TRIES) { dropped++; continue }
+        if (n + 1 >= MAX_TRIES) { dropped.push(id); continue }
         if (!waiting.has(id) && waiting.size < MAX_WAITING) waiting.set(id, n + 1)
       }
-      if (dropped) console.error(`[botlink] gave up waking the bot for ${dropped} conversation(s) after ${MAX_TRIES} tries. Check Settings → Grok Bot connection.`)
+      if (dropped.length) {
+        await log('live', dropped, 'gave_up')
+        console.error(`[botlink] gave up waking the bot for ${dropped.length} conversation(s) after ${MAX_TRIES} tries (the sweep will look again). Check Settings → Grok Bot connection.`)
+      }
     }
+  } catch (e) { console.error('[botlink] wake failed:', e.message) }
+  finally {
     calling = false
     if (waiting.size) schedule()
   }
+}
+
+// ---------------- 10-minute sweep (plain code, no AI) ----------------
+// Customers still waiting (they spoke last, at least 2 min ago, not woken since), minus the "never" cases and
+// "you replied in the last 15 min" → ONE call, or nothing.
+async function sweepSince() {
+  let s = await getSetting('bot_wake_sweep_since')
+  if (!s) { s = new Date(now() - 15 * 60e3).toISOString(); await setSetting('bot_wake_sweep_since', s) } // first start: don't wake the old backlog
+  return new Date(s)
+}
+export async function sweepCandidates() {
+  const since = new Date(Math.max(now() - SWEEP_LOOKBACK_MS, (await sweepSince()).getTime()))
+  const rows = await all(`
+    SELECT l.id FROM leads l
+     WHERE NOT l.is_demo AND l.last_in_at IS NOT NULL
+       AND l.last_in_at > COALESCE(l.last_out_at, 'epoch') AND l.last_in_at > COALESCE(l.bot_woken_at, 'epoch')
+       AND l.last_in_at <= $1 AND l.last_in_at > $2
+       AND NOT (regexp_replace(regexp_replace(l.phone, '\\D', '', 'g'), '^0', '60') = ANY($3))
+       AND NOT (lower(l.stage) = ANY($4))
+       AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.lead_id = l.id AND m.direction = 'out' AND m.sent_by = 'human' AND m.created_at > $5)
+     ORDER BY l.last_in_at, l.id LIMIT $6`,
+    [new Date(now() - SWEEP_AGE_MS), since, [...SKIP_PHONES], SKIP_STAGES, new Date(now() - HUMAN_QUIET_MS), SWEEP_MAX])
+  return rows.map((r) => r.id).filter((id) => !waiting.has(id))
+}
+export async function sweepOnce() {
+  if (DISABLED || sweeping || calling) return { ran: false }
+  sweeping = true
+  try {
+    const s = await getSettings(['bot_enabled', 'bot_wake_url', 'bot_wake_key'])
+    if (!s.bot_enabled || !s.bot_wake_url || !s.bot_wake_key) return { ran: false }
+    const ids = await sweepCandidates()
+    if (!ids.length) return { ran: true, count: 0 }
+    return { ran: true, count: ids.length, result: await callOnce(ids, 'sweep') } // no retry: the next sweep is the retry
+  } catch (e) { console.error('[botlink] sweep failed:', e.message); return { ran: false } }
+  finally { sweeping = false }
+}
+export function startWakeSweep() {
+  if (DISABLED || !SWEEP_MS || sweepTimer) return null
+  sweepTimer = setInterval(() => { sweepOnce().catch(() => {}) }, SWEEP_MS)
+  sweepTimer.unref?.()
+  return sweepTimer
 }
 
 // "Test wake" button in Settings: one call right now, returns what the bot's webhook answered.
@@ -93,7 +235,8 @@ export async function testWake() {
 }
 
 // Only for automated tests.
-export function _resetWake() { clearTimeout(timer); waiting = new Map(); timer = null; lastCall = 0; calling = false }
+export function _resetWake() { clearTimeout(timer); clearInterval(sweepTimer); waiting = new Map(); timer = null; sweepTimer = null; lastCall = 0; calling = false; sweeping = false; callTimes = []; now = () => Date.now() }
+export function _wakeNow(fn) { now = fn || (() => Date.now()) }
 
 // ---------------- Token (generated in Settings, shown once) ----------------
 // We only store a fingerprint (sha256) of the token, so nobody can read it back from the database.

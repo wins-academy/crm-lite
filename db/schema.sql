@@ -7,6 +7,7 @@
 --   ai_drafts.lead_id   -> AI replies / follow-ups waiting for you
 --   broadcast_recipients-> who received which broadcast
 --   lead_events         -> history of a lead (stage changes) for the Profile timeline
+--   bot_wake_log        -> each call that woke your Grok Bot (lead ids + result only, no text)
 
 CREATE TABLE IF NOT EXISTS settings (
   key   TEXT PRIMARY KEY,
@@ -117,3 +118,14 @@ CREATE TABLE IF NOT EXISTS lead_events (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS lead_events_lead_idx ON lead_events(lead_id, created_at);
+
+-- Grok Bot wake (server/botlink.js): added later, so existing databases get it too.
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS bot_woken_at TIMESTAMPTZ;  -- last customer message the bot was woken for
+CREATE TABLE IF NOT EXISTS bot_wake_log (
+  id       SERIAL PRIMARY KEY,
+  at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  source   TEXT NOT NULL,                 -- live | sweep
+  lead_ids INTEGER[] NOT NULL DEFAULT '{}',
+  result   TEXT NOT NULL                  -- ok | retry_500 | refused_401 | gave_up | skipped_cap
+);
+CREATE INDEX IF NOT EXISTS bot_wake_log_at_idx ON bot_wake_log(at);

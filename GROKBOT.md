@@ -55,7 +55,10 @@ Start by asking which items from the checklist (SETUP.md) they already have, and
 After step 7 the student gives you their CRM address (e.g. `https://my-crm.up.railway.app`) and a token.
 Keep the token in your secret settings. Never print it in chat, logs or code. Every request needs the header `Authorization: Bearer <token>`.
 
-When the CRM wakes you, it POSTs `{ "event": "crm_inbound", "leadIds": [12, 15], "count": 2 }` to your webhook. It never sends message text, so read the chats yourself:
+When the CRM wakes you, it POSTs `{ "event": "crm_inbound", "leadIds": [12, 15], "count": 2, "reason": "live" }` to your webhook. It never sends message text, so read the chats yourself.
+
+To save the bot's usage, the CRM does **not** wake you right away for: "ok" / "thanks" / emoji / sticker / photo without words / obvious auto-replies, messages that were already 10 min old when they arrived (after a reconnect), or chats where the student typed a reply in the last 15 min. Nobody is lost: every 10 min the CRM wakes you **once** (`"reason": "sweep"`) for customers who are still waiting. At most 20 wake calls per hour. Optional Railway variables (defaults are fine): `BOT_WAKE_DISABLED=1` (emergency off), `BOT_WAKE_MAX_PER_HOUR`, `BOT_WAKE_SKIP_PHONES` (comma list, e.g. the student's own number), `BOT_WAKE_SKIP_STAGES` (e.g. `Won`), `BOT_WAKE_SWEEP_MIN` (0 = no sweep). Each call is logged in the `bot_wake_log` table (lead ids + result only).
+
 
 | Request | What it does |
 |---|---|
