@@ -16,7 +16,7 @@ Follow these steps in order. Your AI assistant (Grok Bot, Claude Code or Codex) 
 | 2 | **Railway** account — railway.com (sign in with GitHub) | Runs the CRM + database online · 在线运行系统和数据库 | ~USD 5 / month |
 | 3 | A **WhatsApp number** (spare phone or WhatsApp Business) | Scan QR to connect · 扫码绑定 | — |
 | 4 | **Facebook Page + Meta ad account** | Run Click-to-WhatsApp ads · 跑「点击到 WhatsApp」广告 | Your ad budget |
-| 5 | **One AI API key** (pick one): xAI Grok — console.x.ai · Anthropic Claude — console.anthropic.com · OpenAI — platform.openai.com · Google Gemini — aistudio.google.com | AI Agent replies to leads · AI 回复客户 | Pay per use (a few USD/month for small volume) |
+| 5 | **One AI API key** — *optional, skip if Grok Bot will reply (Step 7)* · 可选，用 Grok Bot 回复就不用 (pick one): xAI Grok — console.x.ai · Anthropic Claude — console.anthropic.com · OpenAI — platform.openai.com · Google Gemini — aistudio.google.com | AI Agent replies to leads · AI 回复客户 | Pay per use (a few USD/month for small volume) |
 | 6 | **An AI coding assistant**: Grok Bot (used in class), Claude Code or Codex | Walks you through setup, then customizes the CRM · 带你搭建、之后帮你改 | Subscription |
 
 > ⚠️ **About WhatsApp · 关于 WhatsApp**
@@ -64,10 +64,15 @@ Follow these steps in order. Your AI assistant (Grok Bot, Claude Code or Codex) 
    - **Broadcast**: send one message to a filtered group of leads, slowly (drip).
    - **Settings**: WhatsApp, AI, products, ad → product mapping.
 
-✔ Check: you can open a chat, send a reply to a demo lead, and press Send on an AI draft.
+✔ Check: you can open a chat, send a reply to a demo lead, and press Send on one of the demo AI drafts.
 (Demo leads are fake — nothing is really sent.)
 
-## Step 4 · Connect AI · 接上 AI
+## Step 4 · Connect AI (optional) · 接上 AI（可选）
+
+**Skip this step if your Grok Bot will reply to customers** — you connect it in Step 7, no API key needed here. Without a key the CRM still works: Inbox, Leads, Broadcast and ad tracking all run; only the built-in AI Agent stays off. You can come back to this step any time.
+**用 Grok Bot 回复客户的话，这一步直接跳过**，第 7 步接上 Grok Bot 就行，不用在这里贴 key。没有 key，Inbox、Leads、Broadcast、广告来源照样能用，只有内建的 AI Agent 不会动，以后想用再回来做。
+
+Do this step only if you want CRM Lite's **built-in AI Agent** to draft replies by itself, 24 hours, without Grok Bot:
 
 1. Get an API key from the provider you chose (checklist #5). Add a few dollars of credit if needed.
 2. CRM → **Settings → AI provider** → click your provider → paste the key → **Save** → **Test connection**.
@@ -111,9 +116,9 @@ Grok Bot 的电脑会休眠，自己会漏掉客户消息。CRM Lite 24 小时�
 
 ## Step 8 · Daily use · 日常使用
 
-- Reply in **Inbox**, or let the AI draft and you press Send.
-- Turn on **Follow-ups** (AI Agent → Settings) to nudge quiet leads on day 2, 5 and 10. (Follow-ups only run for real leads, not demo data.)
-- When you trust the AI, switch to **Send automatically** (it still stops if you replied yourself recently, and never sends at night).
+- Reply in **Inbox**, or let the AI (Grok Bot, or the built-in AI Agent if you did Step 4) draft and you press Send.
+- If you did Step 4: turn on **Follow-ups** (AI Agent → Settings) to nudge quiet leads on day 2, 5 and 10. (Follow-ups only run for real leads, not demo data.)
+- If you did Step 4: when you trust the AI, switch to **Send automatically** (it still stops if you replied yourself recently, and never sends at night).
 - Fill in **AI Agent → Knowledge base** with your FAQ: location, schedule, payment, refund policy.
 
 ## Step 9 · Make it yours · 开始定制

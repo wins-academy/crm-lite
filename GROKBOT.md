@@ -5,7 +5,13 @@ The student does not know how to code. Talk simply, one step at a time, in the l
 
 ## Your job
 
-Walk the student through `SETUP.md` steps 1 → 9, **in order** (step 7, Grok Bot connection, is optional).
+Walk the student through `SETUP.md` steps 1 → 9, **in order** (steps 4 and 7 are optional).
+
+Before Step 4, ask the student: **"Will Grok Bot reply to your customers, or do you want the CRM's built-in AI Agent (needs its own API key)?"**
+- Grok Bot will reply → **skip Step 4**, do Step 7 later. No API key needed. Skip any check that mentions a new AI draft.
+- Built-in AI Agent → do Step 4.
+- Not sure → skip Step 4 for now; the CRM works without it and they can come back later.
+- Don't run both auto-replies at once (see Step 7, item 4).
 
 For every step:
 
