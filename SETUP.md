@@ -29,8 +29,8 @@ Follow these steps in order. Your AI assistant (Grok Bot, Claude Code or Codex) 
 
 ## Step 1 · Get your own copy on GitHub · 复制一份到你的 GitHub
 
-1. Accept the invitation email to this private repo.
-2. Open the repo → click the green **Use this template → Create a new repository** button.
+1. Sign in to GitHub (create a free account at github.com if you don't have one).
+2. Open https://github.com/wins-academy/crm-lite → click the green **Use this template → Create a new repository** button.
 3. Name it e.g. `my-crm`, set it to **Private**, click **Create**.
 
 ✔ Check: you see `my-crm` under your own GitHub account.

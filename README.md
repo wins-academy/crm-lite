@@ -12,7 +12,17 @@ A simple WhatsApp CRM for small businesses that get leads from **Facebook Click-
 - Starts with **demo data** so you can see how everything connects before using real WhatsApp.
 - Plain Node.js + PostgreSQL + vanilla JavaScript — small enough for your AI assistant to read and customize.
 
-## Get started
+## Start in 1 step · 一步开始
+
+Copy this repo link, paste it into **Grok Bot** (or Claude Code / Codex) and say:
+复制这个 repo 的链接，贴到 **Grok Bot**，然后说：
+
+> **Set up CRM Lite for me step by step: https://github.com/wins-academy/crm-lite**
+> **帮我一步步安装这个 CRM Lite：https://github.com/wins-academy/crm-lite**
+
+The AI reads GROKBOT.md and walks you through everything. AI 会读 GROKBOT.md，一步步带你做完。
+
+## Get started (manual)
 
 👉 **[SETUP.md](SETUP.md)** — checklist of accounts you need, then step-by-step setup on Railway.
 

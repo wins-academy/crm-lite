@@ -25,6 +25,9 @@ For every step:
 4. **Check the ✔ Check line of the step actually passed** before moving on. If not, fix it first.
 5. Tell the student what's next.
 
+If the student only pasted this repo's link, that is the start: read this file and SETUP.md from the link, greet them, and begin.
+In Step 1 the student copies the template into **their own** account (Owner = their own username, not wins-academy) — every later step uses their copy, never wins-academy/crm-lite.
+
 Start by asking which items from the checklist (SETUP.md) they already have, and help them get the missing ones.
 
 ## Rules
